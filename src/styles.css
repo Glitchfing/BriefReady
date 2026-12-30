@@ -41,3 +41,18 @@
 .btn.primary{transition:transform .18s ease,box-shadow .18s ease,background .18s ease}
 .btn.primary:hover{box-shadow:0 8px 18px rgba(19,143,122,.22)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
+
+
+/* Approved provider sidebar navigation and persistent expand control. */
+.sidebar-nav{display:flex;flex-direction:column;gap:5px}
+.nav-group-label{font-size:9px;letter-spacing:1.45px;font-weight:800;color:#8eb5a9;padding:0 10px;margin:2px 0 4px}
+.nav-group-label.manage-label{margin-top:13px}
+.sidebar .collapse-btn{display:grid!important;place-items:center;flex-shrink:0;position:relative;z-index:2;font-size:18px;line-height:1}
+.sidebar.collapsed .side-brand{justify-content:center;position:relative;padding-left:0;padding-right:0}
+.sidebar.collapsed .side-brand .collapse-btn{display:grid!important;position:absolute;right:-3px;top:42px;width:24px;height:24px;border-radius:50%;box-shadow:0 2px 8px #001c1830}
+.sidebar.collapsed .brand>span:last-child{display:none}
+.sidebar.collapsed .nav-group-label{display:none}
+.sidebar.collapsed .sidebar-nav{margin-top:24px}
+.sidebar.collapsed .nav-item{justify-content:center;padding:12px 0}
+.fullscreen-button{font-size:18px;line-height:1}
+@media(max-width:700px){.sidebar.collapsed .side-brand .collapse-btn{display:grid!important;right:0;top:42px}.fullscreen-button{display:none}}
