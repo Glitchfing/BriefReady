@@ -36,7 +36,21 @@ Health: http://127.0.0.1:8000/health
 - POST/GET /api/projects/{id}/messages
 - GET/POST /api/projects/{id}/timeline
 - POST/GET /api/projects/{id}/attachments
+- GET /api/projects/{id}/attachments/{attachment_id}/download
+- PATCH /api/projects/{id}/status (provider only)
+
+## Run automated API tests
+
+From the repository root:
+
+```powershell
+cd backend
+pip install -r requirements.txt
+pytest -q
+```
+
+A GitHub Actions workflow runs these tests for backend branch pushes and relevant pull requests.
 
 ## Before production
 
-The React frontend is not yet wired to these routes. SQLite and local uploads are for development; use PostgreSQL and private object storage in production. Add Alembic migrations, invitation expiry/one-time tokens, client email verification, malware scanning, rate limits, audit logs, refresh-token rotation and automated tests. This phase has no realtime WebSocket updates or AI analysis.
+The React frontend is not yet wired to these routes. This branch establishes the API contract; the next integration task is to replace the frontend's simulated/local-storage operations with these endpoints. SQLite and local uploads are for development; use PostgreSQL and private object storage in production. Add Alembic migrations, invitation expiry/one-time tokens, client email verification, malware scanning, rate limits, audit logs, refresh-token rotation and automated tests. This phase has no realtime WebSocket updates or AI analysis.
