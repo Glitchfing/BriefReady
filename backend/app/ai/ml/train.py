@@ -5,7 +5,7 @@ from pathlib import Path
 import joblib
 import pandas as pd
 from sklearn.compose import ColumnTransformer
-from sklearn.metrics import accuracy_score, balanced_accuracy_score, classification_report, confusion_matrix, f1_score
+from sklearn.metrics import accuracy_score, balanced_accuracy_score, classification_report, confusion_matrix, f1_score\nfrom sklearn.dummy import DummyClassifier\nfrom sklearn.tree import export_text
 from sklearn.model_selection import GridSearchCV, StratifiedGroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
@@ -71,6 +71,14 @@ def main() -> None:
         "held_out_accuracy": float(accuracy_score(y_test, predictions)),
         "held_out_macro_f1": float(f1_score(y_test, predictions, average="macro", zero_division=0)),
         "held_out_balanced_accuracy": float(balanced_accuracy_score(y_test, predictions)),
+        "frequency_baseline": {
+            "strategy": "most_frequent",
+            "held_out_accuracy": float(accuracy_score(y_test, baseline_predictions)),
+            "held_out_macro_f1": float(f1_score(y_test, baseline_predictions, average="macro", zero_division=0)),
+            "held_out_balanced_accuracy": float(balanced_accuracy_score(y_test, baseline_predictions)),
+        },
+        "feature_importance": importance,
+        "learned_tree_rules": export_text(classifier, feature_names=list(feature_names), max_depth=6),
         "classification_report": classification_report(y_test, predictions, labels=labels, output_dict=True, zero_division=0),
         "confusion_matrix_labels": labels,
         "confusion_matrix": confusion_matrix(y_test, predictions, labels=labels).tolist(),
