@@ -23,6 +23,13 @@ class User(Base):
  name:Mapped[str]=mapped_column(String(120))
  email:Mapped[str]=mapped_column(String(255),unique=True,index=True)
  password_hash:Mapped[str]=mapped_column(String(255))
+class ClientAccount(Base):
+ __tablename__="client_accounts"
+ id:Mapped[int]=mapped_column(primary_key=True)
+ name:Mapped[str]=mapped_column(String(120))
+ email:Mapped[str]=mapped_column(String(255),unique=True,index=True)
+ password_hash:Mapped[str]=mapped_column(String(255))
+ project_id:Mapped[int]=mapped_column(ForeignKey("projects.id"),index=True)
 class Project(Base):
  __tablename__="projects"
  id:Mapped[int]=mapped_column(primary_key=True)
@@ -106,6 +113,7 @@ class Register(BaseModel):
  name:str=Field(min_length=2,max_length=120); email:EmailStr; password:str=Field(min_length=8,max_length=128)
 class Login(BaseModel): email:EmailStr; password:str
 class ClientJoin(BaseModel): name:str=Field(min_length=2,max_length=120)
+class ClientRegister(BaseModel): invitation_code:str=Field(min_length=4,max_length=32); name:str=Field(min_length=2,max_length=120); email:EmailStr; password:str=Field(min_length=8,max_length=128)
 class ProjectIn(BaseModel): name:str=Field(min_length=2,max_length=180); category:str="Other"; client_name:str|None=None
 class BriefIn(BaseModel):
  description:str=Field(min_length=10,max_length=12000)
@@ -137,6 +145,23 @@ def login(x:Login,s:Session=Depends(db)):
  u=s.scalar(select(User).where(User.email==x.email.lower()))
  if not u or not verify_pw(x.password,u.password_hash):raise HTTPException(401,"Email or password is incorrect")
  return {"access_token":token(u.id,"provider"),"token_type":"bearer","role":"provider","user":{"id":u.id,"name":u.name,"email":u.email}}
+@app.post("/api/client/auth/register",status_code=201)
+def client_register(x:ClientRegister,s:Session=Depends(db)):
+ p=s.scalar(select(Project).where(Project.invite_code==x.invitation_code.strip().upper()))
+ if not p: raise HTTPException(404,"Project invitation code not found")
+ email=x.email.lower()
+ if s.scalar(select(ClientAccount).where(ClientAccount.email==email)): raise HTTPException(409,"A client account with this email already exists. Please sign in.")
+ u=ClientAccount(name=x.name,email=email,password_hash=hash_pw(x.password),project_id=p.id)
+ p.client_name=x.name
+ s.add(u);s.commit();s.refresh(u);s.refresh(p)
+ return {"access_token":token(u.id,"client",p.id),"token_type":"bearer","role":"client","user":{"id":u.id,"name":u.name,"email":u.email},"project":payload(p)}
+@app.post("/api/client/auth/login")
+def client_login(x:Login,s:Session=Depends(db)):
+ u=s.scalar(select(ClientAccount).where(ClientAccount.email==x.email.lower()))
+ if not u or not verify_pw(x.password,u.password_hash): raise HTTPException(401,"Email or password is incorrect")
+ p=s.get(Project,u.project_id)
+ if not p: raise HTTPException(404,"Your linked project is no longer available")
+ return {"access_token":token(u.id,"client",p.id),"token_type":"bearer","role":"client","user":{"id":u.id,"name":u.name,"email":u.email},"project":payload(p)}
 @app.get("/api/auth/me")
 def current_user(w=Depends(identity),s:Session=Depends(db)):
  if w["role"]=="provider":
@@ -147,7 +172,7 @@ def current_user(w=Depends(identity),s:Session=Depends(db)):
   pid=w.get("project_id")
   p=s.get(Project,pid) if pid else None
   if not p: raise HTTPException(401,"Client project session is invalid")
-  return {"role":"client","user":{"name":p.client_name or "Client"},"project":payload(p)}
+  u=s.get(ClientAccount,int(w["sub"]))\n  return {"role":"client","user":{"id":u.id if u else None,"name":u.name if u else (p.client_name or "Client"),"email":u.email if u else None},"project":payload(p)}
  raise HTTPException(401,"Unsupported session role")
 
 @app.post("/api/projects",status_code=201)
