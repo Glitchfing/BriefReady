@@ -143,6 +143,8 @@ def extract_source_file(path: Path, source_id: str,
         try:
             with fitz.open(path) as document:
                 max_pages = int(os.getenv("BRIEFREADY_MAX_PDF_PAGES", "100"))
+                embedded_images_processed = 0
+                max_embedded_images = int(os.getenv("BRIEFREADY_MAX_EMBEDDED_IMAGES", "8"))
                 for page_index, page in enumerate(document[:max_pages]):
                     text = page.get_text("text").strip()
                     method, status = "pymupdf", "success"
@@ -175,11 +177,14 @@ def extract_source_file(path: Path, source_id: str,
                     # screenshots/mockups. Inspect at most four meaningful images
                     # per page to keep multimodal cost bounded.
                     try:
-                        for image_index, info in enumerate(page.get_images(full=True)[:4], start=1):
+                        for image_index, info in enumerate(page.get_images(full=True), start=1):
+                            if embedded_images_processed >= max_embedded_images:
+                                break
                             extracted = document.extract_image(info[0])
                             image_bytes = extracted.get("image", b"")
                             if len(image_bytes) < 2048:
                                 continue
+                            embedded_images_processed += 1
                             ext = extracted.get("ext", "png").lower()
                             mime = mimetypes.types_map.get("." + ext, "image/png")
                             image_segments, image_warnings = _image_segments(
