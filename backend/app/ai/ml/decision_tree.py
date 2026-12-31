@@ -13,7 +13,7 @@ NUMERIC = ["evidence_present", "implementation_impact", "dependency_count", "blo
 FEATURE_COLUMNS = CATEGORICAL + NUMERIC
 
 class DecisionTreeEngine:
-    """Predicts a clarification category; it does not infer or approve client intent."""
+    """Optional advisory classifier; it cannot select, suppress or approve requirements."""
     def __init__(self, model_path: Path = MODEL_PATH):
         self.model_path = Path(model_path)
         self.pipeline = None
@@ -24,10 +24,16 @@ class DecisionTreeEngine:
         if not self.model_path.is_file():
             self.pipeline, self.metadata = None, {}
             return False
-        artifact = joblib.load(self.model_path)
-        self.pipeline = artifact["pipeline"]
-        self.metadata = artifact.get("metadata", {})
-        return True
+        try:
+            artifact = joblib.load(self.model_path)
+            self.pipeline = artifact["pipeline"]
+            self.metadata = artifact.get("metadata", {})
+            return True
+        except Exception:
+            # The classifier is optional. A missing or incompatible artifact must
+            # not prevent the evidence-grounded LLM workflow from starting.
+            self.pipeline, self.metadata = None, {}
+            return False
 
     @property
     def ready(self) -> bool:
