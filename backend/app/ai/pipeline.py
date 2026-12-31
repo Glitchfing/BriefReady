@@ -28,7 +28,9 @@ constraint and acceptance condition that is actually mentioned. Aim for 3-8
 requirements when the source contains that many distinct details; do not invent
 requirements merely to reach a count. Preserve uncertainty as unresolved_details.
 category must be one of visual_design, core_functionality, user_roles, content_assets,
-payment_fulfilment, schedule, acceptance_criteria. ambiguity_type must be one of none,
+payment_fulfilment, schedule, acceptance_criteria, data_integrations, security_privacy,
+platform_compatibility, performance_accessibility. Use the additional technical categories
+only when the client's request or project context makes them relevant. ambiguity_type must be one of none,
 vague, subjective, missing, contradictory or partial.
 Evidence must quote an exact substring from one supplied source segment and include its source_id. Never invent quotes,
 source spans, client decisions, constraints or facts. Mark interpretations as candidates.
@@ -52,8 +54,9 @@ For every supplied decision candidate:
   separate important uncertainty. There is no need to fill the count. Return fewer than
   3 when fewer than 3 material uncertainties genuinely exist. Never pad with generic
   or speculative questions.
-- Prioritise business workflow, customer journey, essential functionality, payment and
-  fulfilment, user roles, content responsibilities, deadlines and measurable acceptance.
+- Prioritise the actual workflow, essential functionality, user roles, content/data ownership,
+  integrations, privacy/security, platform constraints, performance/accessibility, deadlines
+  and measurable acceptance only where they affect the described project.
   When the described project actually involves commerce, bookings, transactions or
   physical fulfilment, clarify the relevant workflow and operational handoff only if
   those details are missing. Do not assume every project is a website, marketplace,
@@ -81,6 +84,10 @@ CATEGORY_TEMPLATES = {
     "payment_fulfilment": ("What payment, transaction or fulfilment rules must this part of the solution support?", ["No payment or fulfilment is involved", "Use an existing payment or fulfilment service", "Requirements need to be defined with the provider"]),
     "schedule": ("Which dates or milestones are fixed, and which parts of the schedule can be adjusted?", ["A fixed completion date", "Milestones with review points", "A flexible schedule"]),
     "acceptance_criteria": ("What observable result would demonstrate that this requirement is complete and working correctly?", ["A functional checklist", "A measurable quality or performance target", "A client review and sign-off"]),
+    "data_integrations": ("Which systems or data sources must exchange information, and what information should flow between them?", ["No external integration is required", "Connect to an existing system or API", "The data source and ownership need to be decided"]),
+    "security_privacy": ("Does this project handle sensitive or personal information, and what access or protection rules are required?", ["Only public or non-sensitive information", "Role-based access and basic data protection", "Specific privacy, retention or compliance rules apply"]),
+    "platform_compatibility": ("Which devices, operating systems, browsers or deployment environments must this work with?", ["Web browsers across desktop and mobile", "Specific devices or operating systems", "A defined hosting or deployment environment"]),
+    "performance_accessibility": ("Are there measurable performance, availability or accessibility expectations for this project?", ["Standard usability and responsive behaviour", "Defined performance or availability targets", "Specific accessibility requirements"]),
 }
 
 
@@ -295,6 +302,10 @@ class BriefReadyPipeline:
             "payment_fulfilment": "payment_fulfilment",
             "schedule": "schedule",
             "acceptance_criteria": "acceptance_criteria",
+            "data_integrations": "data_integrations",
+            "security_privacy": "security_privacy",
+            "platform_compatibility": "platform_compatibility",
+            "performance_accessibility": "performance_accessibility",
         }
         ranked: dict[str, dict[str, Any]] = {}
         for req in extraction.requirements:
