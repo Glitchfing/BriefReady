@@ -81,13 +81,26 @@ def _impact(requirement: dict[str, Any]) -> int:
     return 3
 
 
+def _normalise_domain(domain: str) -> str:
+    value = domain.lower().replace(" ", "_")
+    if "web" in value or "website" in value:
+        return "website"
+    if "mobile" in value or "app" in value:
+        return "mobile_app"
+    if "dashboard" in value or "analytics" in value:
+        return "dashboard"
+    if "design" in value or "creative" in value:
+        return "design_project"
+    return value or "other"
+
+
 def _features(req: dict[str, Any], domain: str) -> DecisionFeatures:
     ambiguity = str(req.get("ambiguity_type", "none")).lower()
     unresolved = req.get("unresolved_details", []) or []
     evidence = bool(req.get("evidence"))
     impact = _impact(req)
     return DecisionFeatures(
-        project_domain=domain.lower().replace(" ", "_"),
+        project_domain=_normalise_domain(domain),
         requirement_category=str(req.get("category", "other")).lower().replace(" ", "_"),
         ambiguity_type=ambiguity,
         evidence_present=evidence,
