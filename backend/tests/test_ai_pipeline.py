@@ -4,7 +4,7 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
 
-from app.ai.pipeline import _features, _priority, _verify_evidence
+from app.ai.pipeline import _features, _normalise_domain, _priority, _verify_evidence
 from app.ai.schemas import DecisionFeatures
 from app.ai.ml.decision_tree import DecisionTreeEngine
 
@@ -78,3 +78,9 @@ def test_training_dataset_has_seven_documented_classes():
     assert len(rows) >= 35
     assert len({row["target_category"] for row in rows}) == 7
     assert len({row["scenario_group"] for row in rows}) == len(rows)
+
+
+def test_domain_normalisation_matches_training_vocabulary():
+    assert _normalise_domain("Website development") == "website"
+    assert _normalise_domain("Mobile application") == "mobile_app"
+    assert _normalise_domain("Data & analytics") == "dashboard"
