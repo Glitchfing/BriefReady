@@ -127,3 +127,86 @@ def test_long_source_retrieval_uses_top_k_lexical_fallback_without_gemini(monkey
     assert method == "tfidf_cosine_fallback"
     assert selected[0].source_id == "src-1"
     assert len(selected) <= 2
+
+
+
+def test_questions_are_requirement_grounded_and_do_not_require_a_trained_tree():
+    import asyncio
+    from app.ai.pipeline import BriefReadyPipeline
+    from app.ai.schemas import AnalyseRequest
+
+    class FakeLLM:
+        async def generate_json(self, system, user):
+            if "requirement-analysis component" in system:
+                return ({
+                    "summary": "A site with a contact form and a specified visual direction.",
+                    "requirements": [
+                        {
+                            "requirement_id": "REQ-001",
+                            "statement": "Visitors can submit a contact form.",
+                            "category": "core_functionality",
+                            "ambiguity_type": "missing",
+                            "unresolved_details": ["Where should form messages be delivered?"],
+                            "constraints": [],
+                            "evidence": [{"source_id": "brief", "quote": "contact form"}],
+                            "status": "candidate",
+                        },
+                        {
+                            "requirement_id": "REQ-002",
+                            "statement": "Use the supplied blue brand palette.",
+                            "category": "visual_design",
+                            "ambiguity_type": "none",
+                            "unresolved_details": [],
+                            "constraints": [],
+                            "evidence": [{"source_id": "brief", "quote": "blue brand palette"}],
+                            "status": "candidate",
+                        },
+                    ],
+                    "contradictions": [],
+                    "missing_context": [],
+                }, "fake")
+            return ({
+                "questions": [{
+                    "category": "core_functionality",
+                    "question": "Where should contact form messages be delivered?",
+                    "rationale": "The destination determines the required workflow.",
+                    "options": ["Email inbox", "Project dashboard", "Both"],
+                }]
+            }, "fake")
+
+    class UntrainedTree:
+        ready = False
+
+    result = asyncio.run(BriefReadyPipeline(llm=FakeLLM(), tree=UntrainedTree()).analyse(
+        AnalyseRequest(
+            project_domain="website",
+            request_text="Build a site with a contact form and blue brand palette.",
+            source_id="brief",
+            question_budget=7,
+        )
+    ))
+    assert len(result.questions) == 1
+    assert result.questions[0].category.value == "core_functionality"
+    assert "contact form" in result.questions[0].question.lower()
+    assert result.model_status == "ready"
+
+
+def test_digital_pdf_extraction_does_not_require_ocr(tmp_path, monkeypatch):
+    import fitz
+    from app.ai.ingestion import extract_source_file
+
+    path = tmp_path / "digital-brief.pdf"
+    document = fitz.open()
+    page = document.new_page()
+    page.insert_text((72, 72), "Build a website with a searchable contact form and project dashboard.")
+    document.save(path)
+    document.close()
+
+    def ocr_must_not_run(_image):
+        raise AssertionError("OCR should not run for a searchable digital PDF.")
+
+    monkeypatch.setattr("app.ai.ingestion._vision_text", ocr_must_not_run)
+    segments, warnings = extract_source_file(path, "digital-brief", "application/pdf")
+    assert any("searchable contact form" in segment.text for segment in segments)
+    assert all(segment.extraction_method == "pymupdf" for segment in segments)
+    assert warnings == []
