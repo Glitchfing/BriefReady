@@ -61,8 +61,18 @@ def _verify_evidence(
     verified: list[EvidenceReference] = []
     had_unverified = False
     for item in raw.get("evidence", []) or []:
-        quote = str(item.get("quote", "")).strip()
-        source_id = str(item.get("source_id") or default_source_id)
+        # LLMs sometimes return evidence as a plain quoted string instead of
+        # the documented {source_id, quote} object. Accept both safely.
+        if isinstance(item, str):
+            quote = item.strip()
+            source_id = default_source_id
+        elif isinstance(item, dict):
+            quote = str(item.get("quote", "")).strip()
+            source_id = str(item.get("source_id") or default_source_id)
+        else:
+            had_unverified = True
+            continue
+
         segment = sources.get(source_id)
         if segment is None:
             matches = [candidate for candidate in sources.values() if quote and quote in candidate.text]
