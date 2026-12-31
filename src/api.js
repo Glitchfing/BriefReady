@@ -55,6 +55,12 @@ export const api = {
   }),
   aiHistory: id => request('/api/projects/' + id + '/ai/history'),
   aiDecisions: id => request('/api/projects/' + id + '/ai/decisions'),
+  nextAdaptiveQuestion: id => request('/api/projects/' + id + '/ai/next', { method: 'POST' }),
+  projectScope: id => request('/api/projects/' + id + '/scope'),
+  scopeGraph: id => request('/api/projects/' + id + '/scope/graph'),
+  scopeApproval: (id, action, note = '') => request('/api/projects/' + id + '/scope/approval', {
+    method: 'POST', body: JSON.stringify({ action, note })
+  }),
   saveDecision: (id, payload) => request('/api/projects/' + id + '/ai/decisions', {
     method: 'POST', body: JSON.stringify(payload)
   }),
