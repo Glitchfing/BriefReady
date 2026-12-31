@@ -109,6 +109,8 @@ def create_scope_version(pid: int, w=Depends(__import__("app.main", fromlist=["i
                          s: Session = Depends(__import__("app.main", fromlist=["db"]).db)):
     from app.main import ScopeVersion, access, event
     access(pid, w, s)
+    if w["role"] != "provider":
+        raise HTTPException(403, "Only the provider can create a scope version.")
     payload = _scope_payload(pid, w, s)
     if not payload["requirements"]:
         raise HTTPException(409, "Run requirement analysis before creating a scope version.")
@@ -274,7 +276,7 @@ def scope_approval(pid: int, x: ApprovalIn, w=Depends(__import__("app.main", fro
             raise HTTPException(409, "There is no versioned scope to review.")
         latest_event = s.scalar(select(Event).where(Event.project_id == pid,
                             Event.event_type.in_(["scope_request_client_approval", "scope_approve", "scope_request_changes"]))
-                            .order_by(Event.created_at.desc()).limit(1))
+                            .order_by(Event.id.desc()).limit(1))
         if latest_event is None or latest_event.event_type != "scope_request_client_approval":
             raise HTTPException(409, "The provider must submit the latest scope version for approval first.")
         if f"version={latest_version.version}" not in latest_event.description:
