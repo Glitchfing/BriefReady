@@ -17,10 +17,31 @@ export default function App(){
  const [shareOpen,setShareOpen]=useState(false),[inviteCode,setInviteCode]=useState(inviteAtLoad||''),[clientName,setClientName]=useState(''),[submissionOpen,setSubmissionOpen]=useState(false),[submissionPhase,setSubmissionPhase]=useState('Phase 1'),[submissionPart,setSubmissionPart]=useState('Part 1'),[submissionTitle,setSubmissionTitle]=useState(''),[submissionNote,setSubmissionNote]=useState(''),[submissionFiles,setSubmissionFiles]=useState([]),[submissions,setSubmissions]=useState(()=>{try{return JSON.parse(localStorage.getItem('briefready-submissions-'+(inviteProjectAtLoad?.code||seedProject.code)))||[]}catch{return []}});
  const [description,setDescription]=useState(''),[extra,setExtra]=useState(''),[uploads,setUploads]=useState([]),[answers,setAnswers]=useState([]),[question,setQuestion]=useState(0),[analysisStep,setAnalysisStep]=useState(0);
  const [providerName,setProviderName]=useState(()=>{try{return JSON.parse(localStorage.getItem('briefready-user-provider'))?.name||'Rutuja Dharse'}catch{return 'Rutuja Dharse'}}),[clientIdentity,setClientIdentity]=useState(()=>{try{return JSON.parse(localStorage.getItem('briefready-user-client'))?.name||''}catch{return ''}});
- const [providerTab,setProviderTab]=useState('Overview'),[chat,setChat]=useState(()=>{if(inviteProjectAtLoad)return [];try{return JSON.parse(localStorage.getItem('briefready-chat-'+(inviteProjectAtLoad?.code||seedProject.code)))||seedProject.messages}catch{return seedProject.messages}}),[message,setMessage]=useState(''),[toast,setToast]=useState(''),[inviteCopied,setInviteCopied]=useState(false);
+ const [providerTab,setProviderTab]=useState('Overview'),[timelineEvents,setTimelineEvents]=useState([]),[attachments,setAttachments]=useState([]),[chat,setChat]=useState(()=>{if(inviteProjectAtLoad)return [];try{return JSON.parse(localStorage.getItem('briefready-chat-'+(inviteProjectAtLoad?.code||seedProject.code)))||seedProject.messages}catch{return seedProject.messages}}),[message,setMessage]=useState(''),[toast,setToast]=useState(''),[inviteCopied,setInviteCopied]=useState(false);
  const fileRef=useRef(null);
  const notify=s=>{setToast(s);window.clearTimeout(window.__brToast);window.__brToast=window.setTimeout(()=>setToast(''),2600)};
  const invitation=window.location.origin+'/?invite='+encodeURIComponent(project.code);
+ useEffect(()=>{
+  if(!projectId||!['provider','clientDashboard'].includes(screen)) return;
+  let alive=true;
+  const refresh=async()=>{
+   try{
+    const [p,briefRows,submissionRows,messageRows,eventRows,fileRows]=await Promise.all([
+     api.project(projectId),api.briefs(projectId),api.submissions(projectId),api.messages(projectId),api.timeline(projectId),api.attachments(projectId)
+    ]);
+    if(!alive)return;
+    const latest=briefRows[briefRows.length-1]?.brief||{};
+    setProject(old=>({...old,name:p.name,category:p.category,client:p.client_name||old.client,code:p.invite_code,status:p.status,description:latest.description||old.description,extra:latest.extra_requirements||old.extra,answers:latest.answers||old.answers,files:fileRows.map(x=>x.name)}));
+    setSubmissions(submissionRows.map(x=>({id:x.id,phase:x.phase,part:x.part,title:x.title,note:x.description,files:[],date:new Date(x.created_at).toLocaleString(),from:x.submitted_by})));
+    setChat(messageRows.map(m=>({id:m.id,from:m.role,sender:m.sender,text:m.body,time:new Date(m.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})})));
+    setTimelineEvents(eventRows);
+    setAttachments(fileRows);
+   }catch(err){if(alive) console.warn('BriefReady workspace refresh failed:',err.message);}
+  };
+  refresh();
+  const timer=window.setInterval(refresh,3000);
+  return ()=>{alive=false;window.clearInterval(timer)};
+ },[projectId,screen]);
  useEffect(()=>{localStorage.setItem('briefready-project',JSON.stringify(project))},[project]);
  useEffect(()=>{localStorage.setItem('briefready-submissions-'+project.code,JSON.stringify(submissions))},[submissions,project.code]);
  useEffect(()=>{localStorage.setItem('briefready-chat-'+project.code,JSON.stringify(chat))},[chat,project.code]);
