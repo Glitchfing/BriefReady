@@ -92,3 +92,4 @@ class AnalyseResponse(BaseModel):
     analysis_id: int | None = None
     source_warnings: list[str] = Field(default_factory=list)
     retrieval_method: str = "all_short_sources"
+    ml_advisory: list[dict] = Field(default_factory=list)
