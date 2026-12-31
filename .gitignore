@@ -3,3 +3,11 @@ dist
 .DS_Store
 .env
 .env.local
+
+# Backend runtime data and secrets
+backend/.env
+backend/secrets/
+backend/uploads/
+backend/*.db
+backend/app/ai/ml/artifacts/*.joblib
+backend/app/ai/ml/artifacts/evaluation.json

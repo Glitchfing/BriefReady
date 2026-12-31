@@ -1,32 +1,94 @@
 # BriefReady FastAPI backend
 
-This is the first backend foundation for the existing React/Vite project. It intentionally does not include the LLM, ML, OCR or hybrid decision engine.
+FastAPI collaboration backend and hybrid AI clarification pipeline.
 
-## Local setup
+## Local setup (Windows PowerShell)
 
 From the repository root:
 
 ```powershell
-python -m venv .venv
+py -3.11 -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -r backend/requirements.txt
+python -m pip install -r backend/requirements.txt
+$env:PYTHONPATH="backend"
 $env:JWT_SECRET="replace-with-a-long-random-secret"
+$env:GROQ_API_KEY="your-groq-key"
+# Optional Gemini fallback and multimodal visual analysis:
+$env:GEMINI_API_KEY="your-gemini-key"
+# Optional Google Cloud Vision OCR service-account credentials:
+$env:GOOGLE_APPLICATION_CREDENTIALS="backend/secrets/google-vision-service-account.json"
 uvicorn app.main:app --app-dir backend --reload
 ```
+
+If the `py` launcher is also unavailable, install Python 3.11 from python.org, enable the Python launcher and reopen the terminal. Never commit API keys or service-account JSON files.
 
 API docs: http://127.0.0.1:8000/docs  
 Health: http://127.0.0.1:8000/health
 
-## Flow
+## Train and evaluate the Decision Tree
 
-1. Provider registers/signs in and receives a JWT.
-2. Provider creates a project. API generates a unique invitation code.
-3. Client resolves the invitation, enters a name and receives a token scoped to that one project.
-4. Client submits structured brief data; each update is retained as a numbered round.
-5. Both project members can read/write project submissions, messages and timeline events.
-6. Upload metadata is stored in the database and files are written to local `backend/uploads`.
+The classifier is a supervised multi-class `sklearn.tree.DecisionTreeClassifier`. It predicts the next clarification category from structured requirement features; it does not approve requirements or infer client intent.
 
-## Main routes
+```powershell
+$env:PYTHONPATH="backend"
+python -m app.ai.ml.train
+```
+
+Training reads `backend/app/ai/ml/data/clarification_scenarios.csv`, uses scenario-grouped holdout and grouped cross-validation, tunes maximum depth/minimum leaf/split sizes, and writes:
+
+- `backend/app/ai/ml/artifacts/decision_tree.joblib`
+- `backend/app/ai/ml/artifacts/evaluation.json`
+
+The current starter dataset contains 70 manually authored scenarios across seven target classes. It is a small prototype dataset, not production user data. Report held-out metrics and the frequency baseline together; do not claim production generalisation. The training workflow also publishes a short-lived GitHub Actions artifact for the model and evaluation report.
+
+## Hybrid AI configuration
+
+- Groq is the primary provider when `GROQ_API_KEY` is configured.
+- Gemini is the fallback for text extraction/question generation when Groq is unavailable or fails.
+- Gemini multimodal analysis describes visual reference cues from uploaded images. These observations are explicitly marked as suggestions, not confirmed client requirements.
+- Google Cloud Vision OCR extracts text from images and scanned PDF pages when `GOOGLE_APPLICATION_CREDENTIALS` is configured.
+- Digital PDFs are parsed with PyMuPDF. Scanned-page OCR is optional and gracefully reports a warning when credentials are absent.
+- Model names are configurable through `GROQ_MODEL`, `GEMINI_MODEL` and `GEMINI_VISION_MODEL`.
+
+All provider credentials must remain server-side; never expose them through Vite/browser environment variables.
+
+## AI analysis endpoint
+
+Authenticated project members can call:
+
+`POST /api/projects/{project_id}/ai/analyse`
+
+Example body:
+
+```json
+{
+  "project_domain": "website",
+  "request_text": "Build a modern bakery website where customers can browse products and order online.",
+  "source_id": "request-text",
+  "decision_context": [],
+  "answered_categories": [],
+  "deferred_categories": [],
+  "not_applicable_categories": [],
+  "question_budget": 3
+}
+```
+
+The endpoint also processes uploaded project attachments. The response contains validated requirement candidates, source-linked quotations, the predicted clarification category, confidence, priority score, generated questions and any source-processing warnings. Unverified quotations are removed; visual-reference observations remain marked as model inference.
+
+## Hybrid pipeline responsibilities
+
+1. Ingestion: direct text, digital PDF text extraction, optional Cloud Vision OCR for scanned PDFs/images and optional Gemini visual-reference description.
+2. LLM extraction: proposes structured requirements, ambiguity and unresolved details.
+3. Pydantic validation: validates the extraction schema.
+4. Evidence verification: checks each quotation against a preserved source segment and records exact character offsets/page references.
+5. Decision Tree: predicts the next clarification category from structured features.
+6. Eligibility filtering: excludes categories already answered, deferred or marked not applicable.
+7. Priority scoring: ranks items using impact, uncertainty, dependency impact and delivery-blocking status.
+8. LLM question generation: writes concise contextual questions; deterministic templates provide a constrained fallback.
+9. Adaptive loop: client decisions are fed into the next pass; resolved/deferred categories are excluded.
+10. Human oversight: clients and providers remain responsible for confirming or rejecting requirements.
+
+## Existing collaboration routes
 
 - POST /api/auth/register, POST /api/auth/login
 - POST /api/projects, GET /api/projects, GET /api/projects/{id}
@@ -36,21 +98,20 @@ Health: http://127.0.0.1:8000/health
 - POST/GET /api/projects/{id}/messages
 - GET/POST /api/projects/{id}/timeline
 - POST/GET /api/projects/{id}/attachments
-- GET /api/projects/{id}/attachments/{attachment_id}/download
-- PATCH /api/projects/{id}/status (provider only)
+- POST /api/projects/{id}/ai/analyse
+- GET /api/projects/{id}/ai/history
+- GET/POST /api/projects/{id}/ai/decisions
+- PATCH /api/projects/{id}/status
 
-## Run automated API tests
-
-From the repository root:
+## Tests
 
 ```powershell
 cd backend
-pip install -r requirements.txt
 pytest -q
 ```
 
-A GitHub Actions workflow runs these tests for backend branch pushes and relevant pull requests.
+## Remaining MVP/production work
 
-## Before production
-
-The React frontend now uses these routes for provider registration/login, project creation, invitation validation and client access, brief submission, attachment upload, project messages, and provider submissions. Set `VITE_API_URL` in the frontend environment when the API is not running at `http://127.0.0.1:8000`. SQLite and local uploads are for development; use PostgreSQL and private object storage in production. Add Alembic migrations, invitation expiry/one-time tokens, client email verification, malware scanning, rate limits, audit logs, refresh-token rotation and automated tests. This phase has no realtime WebSocket updates or AI analysis.
+- Multimodal visual interpretation of embedded images on PDF pages and richer document formats.
+- More labelled, independently reviewed real-world scenarios and repeated evaluation before making generalisation claims.
+- Migrations, invitation expiry, email verification, malware scanning, rate limits, audit logs, token rotation, private object storage and a privacy deletion workflow.
