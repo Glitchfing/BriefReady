@@ -1,0 +1,80 @@
+import sys
+from pathlib import Path
+
+BACKEND = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BACKEND))
+
+from app.ai.pipeline import _features, _priority, _verify_evidence
+from app.ai.schemas import DecisionFeatures
+from app.ai.ml.decision_tree import DecisionTreeEngine
+
+
+def test_evidence_verification_accepts_only_exact_source_quotes():
+    source = "Customers can browse products and place orders online."
+    verified, unverified = _verify_evidence(
+        {"evidence": [{"quote": "place orders online"}]},
+        source,
+        "source-1",
+    )
+    assert unverified is False
+    assert len(verified) == 1
+    assert source[verified[0].start_char:verified[0].end_char] == verified[0].quote
+
+
+def test_evidence_verification_discards_invented_quotes():
+    verified, unverified = _verify_evidence(
+        {"evidence": [{"quote": "supports cryptocurrency payments"}]},
+        "Customers can browse products.",
+        "source-1",
+    )
+    assert verified == []
+    assert unverified is True
+
+
+def test_priority_score_is_bounded_and_blocking_increases_priority():
+    low = DecisionFeatures(
+        ambiguity_type="none", implementation_impact=1,
+        dependency_count=0, blocks_delivery=False,
+    )
+    high = DecisionFeatures(
+        ambiguity_type="contradictory", implementation_impact=5,
+        dependency_count=5, blocks_delivery=True,
+    )
+    assert 0 <= _priority(low) <= 1
+    assert 0 <= _priority(high) <= 1
+    assert _priority(high) > _priority(low)
+
+
+def test_feature_builder_preserves_unresolved_state():
+    features = _features({
+        "category": "core_functionality",
+        "ambiguity_type": "missing",
+        "unresolved_details": ["checkout flow", "payment method"],
+        "evidence": [],
+        "statement": "Customers can order online",
+    }, "website")
+    assert features.project_domain == "website"
+    assert features.detail_state == "missing"
+    assert features.dependency_count == 2
+    assert features.evidence_present is False
+
+
+def test_untrained_tree_fails_explicitly(tmp_path):
+    engine = DecisionTreeEngine(tmp_path / "not-trained.joblib")
+    assert engine.ready is False
+    try:
+        engine.predict(DecisionFeatures())
+    except RuntimeError as exc:
+        assert "Decision Tree is not trained" in str(exc)
+    else:
+        raise AssertionError("Untrained model must not silently fall back to a fake prediction")
+
+
+def test_training_dataset_has_seven_documented_classes():
+    import csv
+    dataset = BACKEND / "app" / "ai" / "ml" / "data" / "clarification_scenarios.csv"
+    with dataset.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert len(rows) >= 35
+    assert len({row["target_category"] for row in rows}) == 7
+    assert len({row["scenario_group"] for row in rows}) == len(rows)
