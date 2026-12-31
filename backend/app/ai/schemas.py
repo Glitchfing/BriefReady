@@ -66,6 +66,7 @@ class AnalyseRequest(BaseModel):
     project_domain: str = "other"
     request_text: str = Field(min_length=10, max_length=20000)
     source_id: str = "request-text"
+    decision_context: list[str] = Field(default_factory=list)
     answered_categories: list[ClarificationCategory] = Field(default_factory=list)
     deferred_categories: list[ClarificationCategory] = Field(default_factory=list)
     not_applicable_categories: list[ClarificationCategory] = Field(default_factory=list)
