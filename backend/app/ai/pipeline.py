@@ -20,7 +20,8 @@ Return only valid JSON with keys: summary, requirements, contradictions, missing
 Each requirement must contain: requirement_id, statement, category, actor, action,
 constraints, ambiguity_type, unresolved_details, status, evidence, model_inference.
 category must be one of visual_design, core_functionality, user_roles, content_assets,
-payment_fulfilment, schedule, acceptance_criteria.
+payment_fulfilment, schedule, acceptance_criteria. ambiguity_type must be one of none,
+vague, subjective, missing, contradictory or partial.
 Evidence must quote an exact substring from the supplied request. Never invent quotes,
 source spans, client decisions, constraints or facts. Mark interpretations as candidates.
 Do not treat visual or inferred suggestions as confirmed requirements. If uncertain,
@@ -123,7 +124,8 @@ class BriefReadyPipeline:
             EXTRACTION_SYSTEM,
             "PROJECT DOMAIN: " + request.project_domain +
             "\nSOURCE ID: " + request.source_id +
-            "\nORIGINAL REQUEST:\n" + request.request_text,
+            "\nORIGINAL REQUEST:\n" + request.request_text +
+            "\nCLIENT DECISIONS SO FAR:\n" + json.dumps(request.decision_context, ensure_ascii=False),
         )
         raw_requirements = raw.get("requirements", [])
         for index, item in enumerate(raw_requirements, start=1):
