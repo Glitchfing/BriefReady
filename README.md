@@ -92,3 +92,24 @@ an answer does not automatically constitute mutual scope approval.
 - Embedded PDF image understanding, malware scanning, production object storage,
   invitation expiry and production secret management remain deployment hardening
   work.
+
+## Hosted deployment
+
+The repository includes a Render Blueprint and Vercel SPA configuration:
+
+- **Backend:** Render web service, rooted at `backend`, running FastAPI with `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
+- **Database:** Render PostgreSQL, configured through `DATABASE_URL`.
+- **Uploads:** Render persistent disk mounted at `/var/data`; uploaded files are stored under `/var/data/uploads`.
+- **Frontend:** Import the repository into Vercel with the repository root as the project root, framework preset Vite, build command `npm run build`, output directory `dist`.
+- **Frontend environment:** Set `VITE_API_URL` to the deployed Render API URL.
+- **Backend environment:** Set `CORS_ORIGINS` to the exact deployed Vercel origin and add at least one server-side LLM key (`GROQ_API_KEY` or `GEMINI_API_KEY`). Do not put provider keys in Vercel.
+
+The Render Blueprint creates a PostgreSQL database and persistent upload disk. Review the plan and cost before applying it. The live demo is not deployed automatically by GitHub; create the Render Blueprint and Vercel project, supply API credentials, then verify `/health` and the full provider/client flow.
+
+## AI and document-processing decisions
+
+- Digital/searchable PDFs use PyMuPDF; OCR is not required for their text layer.
+- Scanned PDFs and screenshots need OCR. Google Cloud Vision is optional; Gemini multimodal transcription is the fallback when its API key is configured.
+- Gemini visual interpretation of embedded PDF images is treated as a suggestion, never a confirmed requirement.
+- Requirement categories and explicit unresolved details drive clarification selection. The 70-row Decision Tree is advisory only and does not choose or suppress questions.
+- Scope export includes requirements, decisions, deliverables, acceptance criteria, milestones, exclusions, roles and unresolved items. Missing project terms are labelled as not yet agreed rather than invented.
