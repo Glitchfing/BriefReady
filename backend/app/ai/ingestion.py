@@ -23,6 +23,33 @@ def _vision_text(image_bytes: bytes) -> str:
     return response.text_annotations[0].description or "" if response.text_annotations else ""
 
 
+def _gemini_ocr(image_bytes: bytes, mime_type: str) -> str:
+    """Transcribe readable text from scans/screenshots when Vision OCR is not configured."""
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("No OCR provider is configured.")
+    model = os.getenv("GEMINI_VISION_MODEL", os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"))
+    if model == "gemini-2.5-flash":
+        model = "gemini-3.5-flash-lite"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    prompt = (
+        "Transcribe all readable text exactly as visible. Preserve headings, labels, "
+        "numbers and line breaks where practical. Do not summarise, infer missing text "
+        "or invent content. If no text is readable, return an empty string."
+    )
+    response = httpx.post(
+        url, params={"key": api_key},
+        json={"contents": [{"role": "user", "parts": [
+            {"text": prompt},
+            {"inline_data": {"mime_type": mime_type, "data": base64.b64encode(image_bytes).decode("ascii")}},
+        ]}], "generationConfig": {"temperature": 0.0}},
+        timeout=45.0,
+    )
+    response.raise_for_status()
+    parts = response.json()["candidates"][0]["content"]["parts"]
+    return " ".join(part.get("text", "") for part in parts).strip()
+
+
 def _gemini_visual_observation(image_bytes: bytes, mime_type: str) -> str:
     """Describe visible reference cues as suggestions, never as client-approved scope."""
     api_key = os.getenv("GEMINI_API_KEY")
@@ -61,16 +88,27 @@ def _image_segments(image_bytes: bytes, source_id: str, mime_type: str,
     warnings: list[str] = []
     # OCR is useful for text embedded in screenshots/scans, not for interpreting
     # visual style. It is optional and only runs when Vision credentials exist.
+    ocr_text = ""
     if os.getenv("GOOGLE_APPLICATION_CREDENTIALS"):
         try:
-            text = _vision_text(image_bytes).strip()
-            if text:
+            ocr_text = _vision_text(image_bytes).strip()
+            if ocr_text:
                 segments.append(SourceSegment(
-                    source_id=source_id + "-ocr", source_type="image_ocr", text=text,
+                    source_id=source_id + "-ocr", source_type="image_ocr", text=ocr_text,
                     page_number=page_number, extraction_method="google_cloud_vision",
                 ))
         except Exception as exc:
-            warnings.append(f"{source_id}: OCR unavailable ({type(exc).__name__}).")
+            warnings.append(f"{source_id}: Cloud Vision OCR unavailable ({type(exc).__name__}).")
+    if not ocr_text and os.getenv("GEMINI_API_KEY"):
+        try:
+            ocr_text = _gemini_ocr(image_bytes, mime_type)
+            if ocr_text:
+                segments.append(SourceSegment(
+                    source_id=source_id + "-ocr", source_type="image_ocr", text=ocr_text,
+                    page_number=page_number, extraction_method="gemini_multimodal_ocr",
+                ))
+        except Exception as exc:
+            warnings.append(f"{source_id}: Gemini OCR unavailable ({type(exc).__name__}).")
     # Multimodal analysis adds layout/diagram observations; those remain suggestions.
     if os.getenv("GEMINI_API_KEY"):
         try:
@@ -112,9 +150,15 @@ def extract_source_file(path: Path, source_id: str,
                     if len(text) < 20:
                         try:
                             pixmap = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
-                            ocr_text = _vision_text(pixmap.tobytes("png")).strip()
+                            page_image = pixmap.tobytes("png")
+                            try:
+                                ocr_text = _vision_text(page_image).strip()
+                                method = "google_cloud_vision"
+                            except Exception:
+                                ocr_text = _gemini_ocr(page_image, "image/png")
+                                method = "gemini_multimodal_ocr"
                             if ocr_text:
-                                text, method = ocr_text, "google_cloud_vision"
+                                text = ocr_text
                         except Exception as exc:
                             status = "ocr_unavailable"
                             warnings.append(
