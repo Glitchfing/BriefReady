@@ -1,18 +1,20 @@
 const API_BASE = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 // Keep provider and client credentials isolated per browser tab. Both roles may
 // be open simultaneously on localhost, where localStorage is otherwise shared.
-let sessionRole = new URLSearchParams(window.location.search).has('invite') ? 'client' : 'provider';
+let sessionRole = sessionStorage.getItem('briefready-active-role') || (new URLSearchParams(window.location.search).has('invite') ? 'client' : 'provider');
 export function getToken() {
   return localStorage.getItem('briefready-token-' + sessionRole) || '';
 }
 export function setSession(token, role, user = null) {
   sessionRole = role;
+  sessionStorage.setItem('briefready-active-role', role);
   localStorage.setItem('briefready-token-' + role, token);
   if (user) localStorage.setItem('briefready-user-' + role, JSON.stringify(user));
 }
 export function clearSession(role = sessionRole) {
   localStorage.removeItem('briefready-token-' + role);
   localStorage.removeItem('briefready-user-' + role);
+  if (sessionRole === role) { sessionStorage.removeItem('briefready-active-role'); sessionRole = 'provider'; }
 }
 export function getSessionRole() { return sessionRole; }
 async function request(path, options = {}) {
