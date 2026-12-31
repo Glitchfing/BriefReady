@@ -277,6 +277,7 @@ async def upload(pid:int,files:list[UploadFile]=File(...),w=Depends(identity),s:
  access(pid,w,s)
  if not files or len(files)>5: raise HTTPException(400,"Upload between 1 and 5 files at a time.")
  saved=[]
+ created_paths=[]
  for f in files:
   original=Path(f.filename or "upload").name
   suffix=Path(original).suffix.lower()
@@ -292,6 +293,7 @@ async def upload(pid:int,files:list[UploadFile]=File(...),w=Depends(identity),s:
      if size>MAX_UPLOAD_BYTES: raise HTTPException(413,"File exceeds the configured upload limit.")
      out.write(chunk)
    if size==0: raise HTTPException(400,"Empty files cannot be uploaded.")
+   created_paths.append(dest)
    with dest.open("rb") as check: header=check.read(16)
    valid=True
    if suffix==".pdf": valid=header.startswith(b"%PDF-")
@@ -303,7 +305,10 @@ async def upload(pid:int,files:list[UploadFile]=File(...),w=Depends(identity),s:
    r=Attachment(project_id=pid,name=original,stored_name=stored,content_type=content_type,size=size,uploaded_by=w["role"]);s.add(r);s.flush()
    saved.append({"id":r.id,"name":r.name,"content_type":r.content_type,"size_bytes":r.size})
   except Exception:
+   for created in created_paths:
+    created.unlink(missing_ok=True)
    dest.unlink(missing_ok=True)
+   s.rollback()
    raise
  s.commit();return {"files":saved}
 @app.get("/api/projects/{pid}/attachments")
