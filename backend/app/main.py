@@ -227,7 +227,7 @@ def invitation(code:str,s:Session=Depends(db)):
 def join(code:str,x:ClientJoin,s:Session=Depends(db)):
  p=s.scalar(select(Project).where(Project.invite_code==code.upper()))
  if not p:raise HTTPException(404,"Invitation not found")
- if invitation_expired(p):raise HTTPException(410,"This invitation has expired. Ask the provider to generate a new invitation.")
+ if invitation_expired(p,s):raise HTTPException(410,"This invitation has expired. Ask the provider to generate a new invitation.")
  p.client_name=x.name;event(s,p.id,"client_joined","Client joined the project",x.name,"client");s.commit()
  return {"access_token":token("client:"+str(p.id),"client",p.id),"token_type":"bearer","role":"client","project":payload(p)}
 @app.get("/api/projects/{pid}")
