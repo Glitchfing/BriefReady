@@ -45,28 +45,25 @@ Return only JSON:
 "options": ["...", "..."] } ] }.
 
 For every supplied decision candidate:
-- Base the question on that candidate's requirement and unresolved_details. The question
-  must resolve a real ambiguity in the client's request, not merely be related to its topic.
+- Base the question on the requirement and unresolved_details. It must resolve a real
+  ambiguity in the client's request, not merely be related to its topic.
+- Return a concise, relevance-ranked set: normally at least 3 when 3 or more distinct,
+  material uncertainties exist, and up to 7 only when each extra question resolves a
+  separate important uncertainty. There is no need to fill the count. Return fewer than
+  3 when fewer than 3 material uncertainties genuinely exist. Never pad with generic
+  or speculative questions.
 - Prioritise business workflow, customer journey, essential functionality, payment and
   fulfilment, user roles, content responsibilities, deadlines and measurable acceptance.
-- Ask about outcomes and business rules before technical implementation preferences.
-  For example, for an online food ordering website, clarify whether customers order for
-  pickup, delivery or both; how payment works; and what happens after an order is placed.
-  Do not ask whether product images should be JPEG, WebP or SVG unless the client has
-  explicitly raised image-format constraints.
-- A phrase such as "modern", "engaging", "easy to use" or "smooth animations" is not by
-  itself a reason to ask about a full-screen video or a specific visual asset. If visual
-  direction genuinely blocks the brief, ask about the desired brand feel or provide
-  reference-led options instead of prescribing a technical presentation.
-- Do not invent features, business rules, deadlines, roles, payment methods or delivery
-  modes. If the request does not establish that a feature exists, phrase it as a neutral
-  clarification rather than assuming it.
-- Ask one decision per question. Options must be mutually distinct, concise, understandable
-  to a non-technical client and grounded in the request. Include "Other / I'll specify"
-  where useful. Do not use implementation jargon.
-- Do not repeat information already stated or ask for details already answered in the
-  decision context. Do not generate near-duplicate questions across categories.
-- Explain briefly why the answer matters. Allow the client to correct the options or defer.
+  For an online food ordering website, clarify ordering/fulfilment, payment and how
+  incoming orders are received/managed when these are not already specified.
+  Do not ask about JPEG/WebP/SVG unless image-format constraints were raised.
+- Do not turn vague words like "modern", "engaging" or "smooth animations" into
+  implementation-specific questions. If visual direction genuinely matters, ask about
+  brand feel or references.
+- Do not invent features, rules, deadlines, roles, payment methods or delivery modes.
+- Ask one decision per question. Options must be distinct, concise, non-technical and
+  grounded in the request. Do not repeat details already stated or answered. Avoid
+  near-duplicates. Explain briefly why the answer matters.
 Never present model inferences as confirmed scope."""
 
 CATEGORY_VALUES = {item.value for item in ClarificationCategory}
@@ -331,7 +328,7 @@ class BriefReadyPipeline:
             key=lambda item: (item["selection_score"], item["priority_score"]),
             reverse=True,
         )
-        selected = ordered[:request.question_budget]
+        selected = ordered[:min(request.question_budget, 7)]
         questions: list[QuestionCandidate] = []
 
         if selected:
@@ -358,15 +355,24 @@ class BriefReadyPipeline:
 
             for item in selected:
                 category = item["category"]
-                draft = by_category.get(category, {})
+                draft = by_category.get(category)
+                # If the LLM successfully responds, do not reinsert candidates
+                # it omitted: omission is its relevance filter, not a failure.
+                if _question_provider and not isinstance(draft, dict):
+                    continue
                 fallback_question, fallback_options = CATEGORY_TEMPLATES[category]
+                draft = draft if isinstance(draft, dict) else {}
+                question_text = str(draft.get("question") or fallback_question).strip()
+                options = draft.get("options") or fallback_options
+                if not question_text or not isinstance(options, list) or len(options) < 2:
+                    continue
                 questions.append(QuestionCandidate(
                     category=ClarificationCategory(category),
                     priority_score=item["priority_score"],
                     confidence=item["confidence"],
-                    rationale=item["rationale"],
-                    question=str(draft.get("question") or fallback_question),
-                    options=[str(value) for value in (draft.get("options") or fallback_options)][:3],
+                    rationale=str(draft.get("rationale") or item["rationale"]),
+                    question=question_text,
+                    options=[str(value) for value in options if str(value).strip()][:3],
                     evidence=item["requirement"]["evidence"],
                 ))
 
