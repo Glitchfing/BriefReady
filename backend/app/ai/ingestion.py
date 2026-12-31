@@ -93,7 +93,7 @@ def extract_source_file(path: Path, source_id: str, content_type: str | None = N
                             )
                     if text:
                         segments.append(SourceSegment(
-                            source_id=source_id,
+                            source_id=f"{source_id}-page-{page_index + 1}",
                             source_type="pdf",
                             text=text,
                             page_number=page_index + 1,
