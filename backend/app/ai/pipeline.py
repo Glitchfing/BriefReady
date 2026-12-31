@@ -26,6 +26,7 @@ payment_fulfilment, schedule, acceptance_criteria. ambiguity_type must be one of
 vague, subjective, missing, contradictory or partial.
 Evidence must quote an exact substring from one supplied source segment and include its source_id. Never invent quotes,
 source spans, client decisions, constraints or facts. Mark interpretations as candidates.
+Client decisions supplied separately are authoritative responses, but they are not source quotations.
 Do not treat visual or inferred suggestions as confirmed requirements. If uncertain,
 state the uncertainty in ambiguity_type or unresolved_details."""
 
