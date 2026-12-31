@@ -53,6 +53,33 @@ CATEGORY_TEMPLATES = {
 }
 
 
+def _normalise_string_list(value: Any) -> list[str]:
+    """Coerce inconsistent LLM list fields into clean string lists."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        # The model commonly serialises list items as semicolon/newline-separated text.
+        parts = value.replace("\\r", "\\n").replace(";", "\\n").split("\\n")
+        return [part.strip(" -\\t") for part in parts if part.strip(" -\\t")]
+    if isinstance(value, list):
+        result: list[str] = []
+        for item in value:
+            if item is None:
+                continue
+            if isinstance(item, str):
+                cleaned = item.strip()
+                if cleaned:
+                    result.append(cleaned)
+            elif isinstance(item, (int, float, bool)):
+                result.append(str(item))
+            elif isinstance(item, dict):
+                text = item.get("detail") or item.get("description") or item.get("text")
+                if text:
+                    result.append(str(text).strip())
+        return result
+    return [str(value).strip()] if str(value).strip() else []
+
+
 def _verify_evidence(
     raw: dict[str, Any],
     sources: dict[str, SourceSegment],
@@ -199,12 +226,24 @@ class BriefReadyPipeline:
             "\nCLIENT DECISIONS SO FAR:\n" + json.dumps(request.decision_context, ensure_ascii=False),
         )
         raw_requirements = raw.get("requirements", [])
+        if not isinstance(raw_requirements, list):
+            raw_requirements = []
+        normalised_requirements: list[dict[str, Any]] = []
         for index, item in enumerate(raw_requirements, start=1):
+            if not isinstance(item, dict):
+                continue
+            item["constraints"] = _normalise_string_list(item.get("constraints"))
+            item["unresolved_details"] = _normalise_string_list(item.get("unresolved_details"))
             evidence, unverified = _verify_evidence(item, sources, request.source_id)
             item["requirement_id"] = str(item.get("requirement_id") or f"REQ-{index:03d}")
             item["evidence"] = [entry.model_dump() for entry in evidence]
             item["model_inference"] = bool(item.get("model_inference", False) or unverified or not evidence or any(ref.source_type == "visual_reference_suggestion" for ref in evidence))
             item.setdefault("status", "candidate")
+            normalised_requirements.append(item)
+        raw["requirements"] = normalised_requirements
+        raw["summary"] = str(raw.get("summary") or "Requirements extracted from the supplied project description.")
+        raw["contradictions"] = _normalise_string_list(raw.get("contradictions"))
+        raw["missing_context"] = _normalise_string_list(raw.get("missing_context"))
         extraction = ExtractionResult.model_validate(raw)
 
         excluded = {
