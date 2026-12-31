@@ -18,6 +18,10 @@ DB_URL=os.getenv("DATABASE_URL","sqlite:///./briefready.db")
 engine=create_engine(DB_URL,connect_args={"check_same_thread":False} if DB_URL.startswith("sqlite") else {})
 SessionLocal=sessionmaker(engine,autoflush=False,autocommit=False)
 SECRET=os.getenv("JWT_SECRET","local-only-change-this-secret")
+if os.getenv("APP_ENV","development").lower() == "production" and SECRET == "local-only-change-this-secret":
+ raise RuntimeError("JWT_SECRET must be configured for production.")
+MAX_UPLOAD_BYTES=int(os.getenv("MAX_UPLOAD_BYTES",str(15*1024*1024)))
+ALLOWED_UPLOAD_SUFFIXES={".pdf",".png",".jpg",".jpeg",".webp",".txt",".md",".csv"}
 UPLOAD_DIR=Path(os.getenv("UPLOAD_DIR","./uploads")); UPLOAD_DIR.mkdir(parents=True,exist_ok=True)
 
 class Base(DeclarativeBase): pass
@@ -82,6 +86,14 @@ class AIAnalysis(Base):
  request_text:Mapped[str]=mapped_column(Text)
  result_json:Mapped[str]=mapped_column(Text)
  provider:Mapped[str]=mapped_column(String(40))
+ created_by:Mapped[str]=mapped_column(String(20))
+ created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class ScopeVersion(Base):
+ __tablename__="scope_versions"
+ id:Mapped[int]=mapped_column(primary_key=True)
+ project_id:Mapped[int]=mapped_column(ForeignKey("projects.id"),index=True)
+ version:Mapped[int]=mapped_column(Integer)
+ snapshot_json:Mapped[str]=mapped_column(Text)
  created_by:Mapped[str]=mapped_column(String(20))
  created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 class DecisionEvent(Base):
