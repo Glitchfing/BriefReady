@@ -9,7 +9,8 @@ function Button({children,onClick,kind='primary',disabled=false,type='button'}){
 function Pill({children,tone='mint'}){return <span className={'pill '+tone}>{children}</span>}
 function Icon({children}){return <span className="icon" aria-hidden="true">{children}</span>}
 export default function App(){
- const inviteAtLoad=new URLSearchParams(window.location.search).get('invite');\n const inviteProjectAtLoad=readInviteProject();
+ const inviteAtLoad=new URLSearchParams(window.location.search).get('invite');
+ const inviteProjectAtLoad=readInviteProject();
  const [screen,setScreen]=useState(inviteAtLoad?'login':'home'),[role,setRole]=useState(inviteAtLoad?'client':'provider'),[providerPage,setProviderPage]=useState('Overview'),[clientPage,setClientPage]=useState('Overview'),[collapsed,setCollapsed]=useState(false),[mobileNav,setMobileNav]=useState(false);
  const [project,setProject]=useState(()=>{if(inviteProjectAtLoad)return inviteProjectAtLoad;try{return JSON.parse(localStorage.getItem('briefready-project'))||seedProject}catch{return seedProject}}),[projectName,setProjectName]=useState(''),[projectClient,setProjectClient]=useState(''),[category,setCategory]=useState('Website development');
  const [shareOpen,setShareOpen]=useState(false),[inviteCode,setInviteCode]=useState(inviteAtLoad||''),[clientName,setClientName]=useState(''),[submissionOpen,setSubmissionOpen]=useState(false),[submissionPhase,setSubmissionPhase]=useState('Phase 1'),[submissionPart,setSubmissionPart]=useState('Part 1'),[submissionTitle,setSubmissionTitle]=useState(''),[submissionNote,setSubmissionNote]=useState(''),[submissionFiles,setSubmissionFiles]=useState([]),[submissions,setSubmissions]=useState(()=>{try{return JSON.parse(localStorage.getItem('briefready-submissions-'+(inviteProjectAtLoad?.code||seedProject.code)))||[]}catch{return []}});
