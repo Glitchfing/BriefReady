@@ -163,7 +163,10 @@ def health():
   "status":"ok",
   "service":"briefready-api",
   "ai_engine":{
-   "llm_configured":bool(os.getenv("GROQ_API_KEY") or os.getenv("GEMINI_API_KEY")),
+   "groq_configured":bool(os.getenv("GROQ_API_KEY")),
+   "gemini_configured":bool(os.getenv("GEMINI_API_KEY")),
+   "vision_configured":bool(os.getenv("GEMINI_API_KEY")),
+   "cloud_vision_ocr_configured":bool(os.getenv("GOOGLE_APPLICATION_CREDENTIALS")),
    "decision_tree_ready":ai_pipeline.tree.ready
   }
  }
