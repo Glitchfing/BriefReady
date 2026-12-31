@@ -127,6 +127,7 @@ app.add_middleware(CORSMiddleware,allow_origins=[x.strip() for x in origins],all
 from app.ai.llm import LLMUnavailable
 from app.ai.pipeline import BriefReadyPipeline
 from app.ai.schemas import AnalyseRequest
+from app.ai.ingestion import extract_source_file
 
 ai_pipeline = BriefReadyPipeline()
 
@@ -250,8 +251,19 @@ def download_attachment(pid:int,attachment_id:int,w=Depends(identity),s:Session=
 @app.post("/api/projects/{pid}/ai/analyse")
 async def analyse_project_request(pid:int,x:AnalyseRequest,w=Depends(identity),s:Session=Depends(db)):
  access(pid,w,s)
+ source_segments=[]
+ source_warnings=[]
+ attachments=s.scalars(select(Attachment).where(Attachment.project_id==pid).order_by(Attachment.id)).all()
+ for attachment in attachments:
+  file_path=UPLOAD_DIR/attachment.stored_name
+  if not file_path.is_file():
+   source_warnings.append(attachment.name+": stored file is missing.")
+   continue
+  segments,warnings=extract_source_file(file_path,"attachment-"+str(attachment.id),attachment.content_type)
+  source_segments.extend(segments)
+  source_warnings.extend(warnings)
  try:
-  result=await ai_pipeline.analyse(x)
+  result=await ai_pipeline.analyse(x,source_segments,source_warnings)
   return result.model_dump(mode="json")
  except LLMUnavailable as exc:
   raise HTTPException(503,str(exc))
