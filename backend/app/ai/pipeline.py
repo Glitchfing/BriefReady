@@ -162,9 +162,16 @@ def _impact(requirement: dict[str, Any]) -> int:
         str(requirement.get("statement", "")),
         " ".join(requirement.get("unresolved_details", []) or []),
     ]).lower()
-    if any(word in text for word in ("payment", "security", "access", "checkout", "booking", "data source")):
+    if any(word in text for word in (
+        "payment", "security", "privacy", "personal data", "sensitive information",
+        "access", "permissions", "checkout", "booking", "data source", "encryption",
+        "compliance", "authentication",
+    )):
         return 5
-    if any(word in text for word in ("workflow", "integration", "delivery", "authentication", "reporting")):
+    if any(word in text for word in (
+        "workflow", "integration", "api", "database", "delivery", "reporting",
+        "availability", "performance", "deployment",
+    )):
         return 4
     return 3
 
