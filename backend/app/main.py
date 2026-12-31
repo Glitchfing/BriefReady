@@ -3,6 +3,7 @@ from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from hashlib import pbkdf2_hmac
 from fastapi import FastAPI, Depends, HTTPException, Header, UploadFile, File
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from jose import jwt, JWTError
 from pydantic import BaseModel, EmailStr, Field
@@ -117,6 +118,7 @@ class SubmissionIn(BaseModel):
  phase:str; part:str; title:str=Field(min_length=1,max_length=180); description:str=Field(min_length=1,max_length=180)
 class MessageIn(BaseModel): body:str=Field(min_length=1,max_length=4000)
 class EventIn(BaseModel): event_type:str="note"; title:str=Field(min_length=1,max_length=180); description:str=Field(default="",max_length=180)
+class ProjectStatusIn(BaseModel): status:str=Field(min_length=2,max_length=40)
 
 app=FastAPI(title="BriefReady API",version="0.1.0",description="Collaboration backend foundation; no AI/LLM processing is included.")
 origins=os.getenv("CORS_ORIGINS","http://localhost:5173,http://127.0.0.1:5173").split(",")
@@ -207,3 +209,25 @@ async def upload(pid:int,files:list[UploadFile]=File(...),w=Depends(identity),s:
 @app.get("/api/projects/{pid}/attachments")
 def attachments(pid:int,w=Depends(identity),s:Session=Depends(db)):
  access(pid,w,s);return [{"id":r.id,"name":r.name,"content_type":r.content_type,"size_bytes":r.size,"uploaded_by":r.uploaded_by} for r in s.scalars(select(Attachment).where(Attachment.project_id==pid)).all()]
+
+
+@app.patch("/api/projects/{pid}/status")
+def update_project_status(pid:int,x:ProjectStatusIn,w=Depends(identity),s:Session=Depends(db)):
+ p=access(pid,w,s)
+ allowed={"invited","brief_submitted","in_progress","review","completed","on_hold"}
+ if x.status not in allowed: raise HTTPException(422,"Unsupported project status")
+ if w["role"]!="provider": raise HTTPException(403,"Only the provider can change project status")
+ previous=p.status
+ p.status=x.status
+ event(s,pid,"status_changed","Project status updated",previous+" → "+x.status,w["role"])
+ s.commit()
+ return {"project_id":pid,"previous_status":previous,"status":p.status}
+
+@app.get("/api/projects/{pid}/attachments/{attachment_id}/download")
+def download_attachment(pid:int,attachment_id:int,w=Depends(identity),s:Session=Depends(db)):
+ access(pid,w,s)
+ r=s.scalar(select(Attachment).where(Attachment.id==attachment_id,Attachment.project_id==pid))
+ if not r: raise HTTPException(404,"Attachment not found")
+ path=UPLOAD_DIR/r.stored_name
+ if not path.is_file(): raise HTTPException(404,"Stored file not found")
+ return FileResponse(path,media_type=r.content_type or "application/octet-stream",filename=r.name)
