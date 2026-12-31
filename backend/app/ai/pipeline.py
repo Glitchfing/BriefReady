@@ -11,6 +11,7 @@ from .schemas import (
     DecisionFeatures,
     EvidenceReference,
     ExtractionResult,
+    SourceSegment,
     QuestionCandidate,
 )
 from .ml.decision_tree import DecisionTreeEngine
@@ -50,21 +51,31 @@ CATEGORY_TEMPLATES = {
 }
 
 
-def _verify_evidence(raw: dict[str, Any], source_text: str, source_id: str) -> tuple[list[EvidenceReference], bool]:
+def _verify_evidence(
+    raw: dict[str, Any],
+    sources: dict[str, SourceSegment],
+    default_source_id: str,
+) -> tuple[list[EvidenceReference], bool]:
     verified: list[EvidenceReference] = []
     had_unverified = False
     for item in raw.get("evidence", []) or []:
         quote = str(item.get("quote", "")).strip()
-        if not quote or quote not in source_text:
+        source_id = str(item.get("source_id") or default_source_id)
+        segment = sources.get(source_id)
+        if segment is None:
+            matches = [candidate for candidate in sources.values() if quote and quote in candidate.text]
+            segment = matches[0] if len(matches) == 1 else None
+        if not quote or segment is None or quote not in segment.text:
             had_unverified = True
             continue
-        start = source_text.find(quote)
+        start = segment.text.find(quote)
         verified.append(EvidenceReference(
-            source_id=source_id,
-            source_type="text",
+            source_id=segment.source_id,
+            source_type=segment.source_type,
             quote=quote,
             start_char=start,
             end_char=start + len(quote),
+            page_number=segment.page_number,
         ))
     return verified, had_unverified
 
@@ -132,7 +143,31 @@ class BriefReadyPipeline:
         self.llm = llm or HybridLLM()
         self.tree = tree or DecisionTreeEngine()
 
-    async def analyse(self, request: AnalyseRequest) -> AnalyseResponse:
+    async def analyse(
+        self,
+        request: AnalyseRequest,
+        source_segments: list[SourceSegment] | None = None,
+        source_warnings: list[str] | None = None,
+    ) -> AnalyseResponse:
+        sources = {
+            request.source_id: SourceSegment(
+                source_id=request.source_id,
+                source_type="text",
+                text=request.request_text,
+                extraction_method="direct_input",
+            )
+        }
+        for segment in source_segments or []:
+            sources[segment.source_id] = segment
+        source_context = [
+            {
+                "source_id": segment.source_id,
+                "source_type": segment.source_type,
+                "page_number": segment.page_number,
+                "text": segment.text,
+            }
+            for segment in sources.values()
+        ]
         raw, provider = await self.llm.generate_json(
             EXTRACTION_SYSTEM,
             "PROJECT DOMAIN: " + request.project_domain +
@@ -142,7 +177,7 @@ class BriefReadyPipeline:
         )
         raw_requirements = raw.get("requirements", [])
         for index, item in enumerate(raw_requirements, start=1):
-            evidence, unverified = _verify_evidence(item, request.request_text, request.source_id)
+            evidence, unverified = _verify_evidence(item, sources, request.source_id)
             item["requirement_id"] = str(item.get("requirement_id") or f"REQ-{index:03d}")
             item["evidence"] = [entry.model_dump() for entry in evidence]
             item["model_inference"] = bool(item.get("model_inference", False) or unverified or not evidence)
@@ -237,4 +272,5 @@ class BriefReadyPipeline:
             questions=questions,
             unresolved_categories=unresolved,
             model_status="ready" if self.tree.ready else "decision_tree_not_trained",
+            source_warnings=source_warnings or [],
         )
