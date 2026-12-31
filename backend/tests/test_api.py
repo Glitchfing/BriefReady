@@ -86,3 +86,20 @@ def test_provider_can_regenerate_expired_or_shared_invitation(client):
     assert new_code != original_code
     assert client.get("/api/invitations/" + original_code).status_code == 404
     assert client.get("/api/invitations/" + new_code).status_code == 200
+
+
+def test_provider_settings_persist(client):
+    email = "settings-" + uuid.uuid4().hex + "@example.com"
+    registered = client.post("/api/auth/register", json={
+        "name": "Settings Provider", "email": email, "password": "safe-test-password"
+    })
+    headers = {"Authorization": "Bearer " + registered.json()["access_token"]}
+    saved = client.patch("/api/settings", headers=headers, json={
+        "name": "Updated Provider", "workspace_name": "Northstar Studio"
+    })
+    assert saved.status_code == 200
+    assert saved.json()["name"] == "Updated Provider"
+    assert saved.json()["workspace_name"] == "Northstar Studio"
+    restored = client.get("/api/settings", headers=headers)
+    assert restored.status_code == 200
+    assert restored.json()["workspace_name"] == "Northstar Studio"
