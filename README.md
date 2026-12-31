@@ -1,24 +1,46 @@
 # BriefReady
 
-A responsive React workspace for turning informal project requests into validated, evidence-linked scope.
+BriefReady converts informal project requests into evidence-linked requirements and a structured, shared project scope. The current MVP combines a React/Vite client experience, a FastAPI collaboration backend, a hybrid LLM extraction/question-generation layer, deterministic source verification and a task-specific scikit-learn Decision Tree for clarification-category selection.
 
-## Run locally
+## Current implementation
+
+- Provider registration/login and invitation-based client access.
+- Project workspaces, brief rounds, submissions, messages, attachments and timeline records.
+- Groq-first LLM adapter with Gemini fallback (server-side API keys).
+- Pydantic-validated requirement extraction.
+- Exact source-quote verification against the original request text.
+- Supervised Decision Tree classifier for seven clarification categories.
+- Weighted priority scoring and adaptive question re-selection after client responses.
+- Automated backend tests and frontend production build checks.
+
+## Setup
+
+Frontend:
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open the Vite URL printed in the terminal. This repository currently contains a front-end UX prototype: authentication, AI analysis, uploads, invitation delivery, and cross-user synchronization are simulated locally and are not connected to a production backend.
+Backend (Python 3.11 recommended):
 
-## Demo access
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r backend/requirements.txt
+$env:PYTHONPATH="backend"
+$env:JWT_SECRET="replace-with-a-long-random-secret"
+$env:GROQ_API_KEY="your-groq-key"
+# Optional fallback:
+$env:GEMINI_API_KEY="your-gemini-key"
+python -m app.ai.ml.train
+uvicorn app.main:app --app-dir backend --reload
+```
 
-- **Service provider:** choose Service provider, enter any valid-looking email and password, then sign in.
-- **Client:** choose Client access, enter invitation code `BR-CAKE-204` and any name, then continue.
+The training command writes the Decision Tree artifact and an evaluation report to `backend/app/ai/ml/artifacts/`. The initial dataset has 42 manually authored scenarios. Its metrics are prototype validation only and must not be represented as production generalisation.
 
-## Stack
+See [backend/README.md](backend/README.md) for API routes, model training, evaluation and current MVP limitations.
 
-- React 18
-- Vite 5
-- Lucide-style inline SVG icons (no icon dependency)
-- CSS responsive layouts
+## Important boundary
+
+The AI analysis endpoint currently analyses text and additional typed context. PDF extraction, image OCR, multimodal visual interpretation, persisted AI decision-event history and embedding-based retrieval are still integration work. AI-generated requirements remain candidates until a human confirms them.
