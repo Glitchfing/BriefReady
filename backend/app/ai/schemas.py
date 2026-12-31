@@ -10,6 +10,10 @@ class ClarificationCategory(str, Enum):
     PAYMENT_FULFILMENT = "payment_fulfilment"
     SCHEDULE = "schedule"
     ACCEPTANCE_CRITERIA = "acceptance_criteria"
+    DATA_INTEGRATIONS = "data_integrations"
+    SECURITY_PRIVACY = "security_privacy"
+    PLATFORM_COMPATIBILITY = "platform_compatibility"
+    PERFORMANCE_ACCESSIBILITY = "performance_accessibility"
 
 class EvidenceReference(BaseModel):
     source_id: str
