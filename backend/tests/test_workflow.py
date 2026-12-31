@@ -8,7 +8,7 @@ sys.path.insert(0, str(BACKEND))
 os.environ["DATABASE_URL"] = "sqlite:///./briefready_workflow_test.db"
 os.environ["JWT_SECRET"] = "workflow-test-secret"
 
-from app.main import app  # noqa: E402
+from app.main import app, AIAnalysis, SessionLocal  # noqa: E402
 
 def test_scope_approval_is_role_restricted_and_recorded():
     with TestClient(app) as client:
@@ -22,6 +22,17 @@ def test_scope_approval_is_role_restricted_and_recorded():
                              json={"name": "Workflow Client"})
         client_headers = {"Authorization": "Bearer " + joined.json()["access_token"]}
         pid = project["id"]
+        with SessionLocal() as session:
+            session.add(AIAnalysis(
+                project_id=pid,
+                request_text="Build a project website with a contact form.",
+                result_json='{"extraction":{"summary":"Project website scope","requirements":[{"requirement_id":"REQ-001","statement":"Visitors can submit a contact form.","category":"core_functionality","ambiguity_type":"missing","unresolved_details":["Where should messages be delivered?"],"evidence":[],"status":"candidate"}]}}',
+                provider="test", created_by="client",
+            ))
+            session.commit()
+        version = client.post(f"/api/projects/{pid}/scope/versions", headers=provider)
+        assert version.status_code == 201
+        assert version.json()["version"] == 1
 
         requested = client.post(f"/api/projects/{pid}/scope/approval", headers=provider,
                                 json={"action": "request_client_approval", "note": "Please review."})
