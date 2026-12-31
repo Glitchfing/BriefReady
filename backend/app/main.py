@@ -135,6 +135,11 @@ def access(project_id,who,s):
  if who["role"]=="client" and who.get("project_id")==project_id:return p
  raise HTTPException(403,"Project access denied")
 def payload(p): return {"id":p.id,"name":p.name,"category":p.category,"client_name":p.client_name,"invite_code":p.invite_code,"status":p.status,"created_at":p.created_at}
+def invitation_expired(p):
+ created=p.created_at
+ if created.tzinfo is None: created=created.replace(tzinfo=timezone.utc)
+ return datetime.now(timezone.utc)-created > timedelta(days=int(os.getenv("INVITATION_TTL_DAYS","30")))
+
 def event(s,pid,kind,title,desc,role):
  s.add(Event(project_id=pid,event_type=kind,title=title,description=desc[:180],actor_role=role))
 
@@ -212,11 +217,13 @@ def projects(w=Depends(identity),s:Session=Depends(db)):
 def invitation(code:str,s:Session=Depends(db)):
  p=s.scalar(select(Project).where(Project.invite_code==code.upper()))
  if not p:raise HTTPException(404,"Invitation not found")
+ if invitation_expired(p):raise HTTPException(410,"This invitation has expired. Ask the provider to generate a new invitation.")
  return {"project":payload(p),"requires_client_name":True}
 @app.post("/api/invitations/{code}/access")
 def join(code:str,x:ClientJoin,s:Session=Depends(db)):
  p=s.scalar(select(Project).where(Project.invite_code==code.upper()))
  if not p:raise HTTPException(404,"Invitation not found")
+ if invitation_expired(p):raise HTTPException(410,"This invitation has expired. Ask the provider to generate a new invitation.")
  p.client_name=x.name;event(s,p.id,"client_joined","Client joined the project",x.name,"client");s.commit()
  return {"access_token":token("client:"+str(p.id),"client",p.id),"token_type":"bearer","role":"client","project":payload(p)}
 @app.get("/api/projects/{pid}")
