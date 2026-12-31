@@ -51,7 +51,7 @@ def test_scope_approval_is_role_restricted_and_recorded():
         scope = client.get(f"/api/projects/{pid}/scope", headers=provider)
         assert scope.status_code == 200
         assert [row["type"] for row in scope.json()["approval_events"]] == [
-            "scope_request_client_approval", "scope_approve"
+            "scope_version_created", "scope_request_client_approval", "scope_approve"
         ]
 
 def test_scope_graph_is_available_without_analysis():
