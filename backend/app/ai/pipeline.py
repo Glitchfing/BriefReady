@@ -328,13 +328,27 @@ class BriefReadyPipeline:
         # The trained classifier is retained as an advisory diagnostic. It is not
         # allowed to override the requirement's semantic category or suppress a
         # relevant question. This avoids over-trusting a small synthetic dataset.
+        ml_advisory: list[dict[str, Any]] = []
         if self.tree.ready:
             for item in ranked.values():
                 try:
                     prediction = self.tree.predict(_features(item["requirement"], request.project_domain))
-                    item["ml_advisory"] = prediction
+                    ml_advisory.append({
+                        "requirement_id": item["requirement"].get("requirement_id"),
+                        "requirement_category": item["category"],
+                        "model_prediction": prediction.get("category"),
+                        "confidence": prediction.get("confidence"),
+                        "agrees_with_requirement_mapping": prediction.get("category") == item["category"],
+                        "model_version": prediction.get("model_version"),
+                        "role": "advisory_only",
+                    })
                 except Exception:
-                    item["ml_advisory"] = {"status": "unavailable"}
+                    ml_advisory.append({
+                        "requirement_id": item["requirement"].get("requirement_id"),
+                        "requirement_category": item["category"],
+                        "role": "advisory_only",
+                        "status": "unavailable",
+                    })
 
         ordered = sorted(ranked.values(), key=lambda item: item["priority_score"], reverse=True)
         selected = ordered[:min(request.question_budget, 7)]
@@ -404,4 +418,5 @@ class BriefReadyPipeline:
             model_status="ready" if questions else "no_material_questions",
             source_warnings=(source_warnings or []) + retrieval_warnings,
             retrieval_method=retrieval_method,
+            ml_advisory=ml_advisory,
         )
