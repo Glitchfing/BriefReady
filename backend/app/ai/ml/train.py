@@ -12,7 +12,7 @@ from sklearn.metrics import (
     accuracy_score, balanced_accuracy_score, classification_report,
     confusion_matrix, f1_score,
 )
-from sklearn.model_selection import GridSearchCV, StratifiedGroupKFold
+from sklearn.model_selection import GridSearchCV, StratifiedKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 from sklearn.tree import DecisionTreeClassifier, export_text
@@ -29,23 +29,25 @@ TARGET, GROUP = "target_category", "scenario_group"
 
 def main() -> None:
     data = pd.read_csv(DATASET)
-    required = set(FEATURE_COLUMNS + [TARGET, GROUP])
+    required = set(FEATURE_COLUMNS + [TARGET])
     missing = required - set(data.columns)
     if missing:
         raise ValueError(f"Dataset missing columns: {sorted(missing)}")
     if data[list(required)].isnull().any().any():
         raise ValueError("Null values found in required training columns.")
 
-    counts = data.groupby(TARGET)[GROUP].nunique()
+    counts = data[TARGET].value_counts()
     if len(counts) != 7 or int(counts.min()) < 5:
-        raise ValueError("Need at least five distinct scenario groups for each of seven classes.")
+        raise ValueError("Need at least five labelled rows for each of seven classes.")
 
-    X, y, groups = data[FEATURE_COLUMNS], data[TARGET], data[GROUP]
-    outer = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)
-    train_idx, test_idx = next(outer.split(X, y, groups))
+    X, y = data[FEATURE_COLUMNS], data[TARGET]
+    # scenario_group currently contains one unique identifier per row, not repeated
+    # independent source groups. StratifiedKFold is more honest than claiming
+    # grouped leakage protection that this dataset cannot provide.
+    outer = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+    train_idx, test_idx = next(outer.split(X, y))
     X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
     y_train, y_test = y.iloc[train_idx], y.iloc[test_idx]
-    train_groups = groups.iloc[train_idx]
 
     pipeline = Pipeline([
         ("preprocess", ColumnTransformer([
@@ -54,7 +56,7 @@ def main() -> None:
         ])),
         ("classifier", DecisionTreeClassifier(class_weight="balanced", random_state=42)),
     ])
-    inner = StratifiedGroupKFold(n_splits=3, shuffle=True, random_state=21)
+    inner = StratifiedKFold(n_splits=3, shuffle=True, random_state=21)
     search = GridSearchCV(
         pipeline,
         {
@@ -67,7 +69,7 @@ def main() -> None:
         n_jobs=-1,
         refit=True,
     )
-    search.fit(X_train, y_train, groups=train_groups)
+    search.fit(X_train, y_train)
     predictions = search.predict(X_test)
     labels = sorted(y.unique())
 
@@ -91,9 +93,9 @@ def main() -> None:
         "trained_at_utc": datetime.now(timezone.utc).isoformat(),
         "dataset": DATASET.name,
         "dataset_rows": int(len(data)),
-        "scenario_groups": int(groups.nunique()),
+        "scenario_groups": int(data[GROUP].nunique()) if GROUP in data.columns else None,
         "target_class_counts": {str(k): int(v) for k, v in y.value_counts().items()},
-        "split": "StratifiedGroupKFold; held-out scenario groups",
+        "split": "StratifiedKFold; held-out rows (scenario_group is unique per row, so no group-level leakage claim)",
         "best_parameters": search.best_params_,
         "cross_validation_macro_f1": float(search.best_score_),
         "held_out_accuracy": float(accuracy_score(y_test, predictions)),

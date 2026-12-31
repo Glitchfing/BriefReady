@@ -28,7 +28,9 @@ constraint and acceptance condition that is actually mentioned. Aim for 3-8
 requirements when the source contains that many distinct details; do not invent
 requirements merely to reach a count. Preserve uncertainty as unresolved_details.
 category must be one of visual_design, core_functionality, user_roles, content_assets,
-payment_fulfilment, schedule, acceptance_criteria. ambiguity_type must be one of none,
+payment_fulfilment, schedule, acceptance_criteria, data_integrations, security_privacy,
+platform_compatibility, performance_accessibility. Use the additional technical categories
+only when the client's request or project context makes them relevant. ambiguity_type must be one of none,
 vague, subjective, missing, contradictory or partial.
 Evidence must quote an exact substring from one supplied source segment and include its source_id. Never invent quotes,
 source spans, client decisions, constraints or facts. Mark interpretations as candidates.
@@ -52,11 +54,14 @@ For every supplied decision candidate:
   separate important uncertainty. There is no need to fill the count. Return fewer than
   3 when fewer than 3 material uncertainties genuinely exist. Never pad with generic
   or speculative questions.
-- Prioritise business workflow, customer journey, essential functionality, payment and
-  fulfilment, user roles, content responsibilities, deadlines and measurable acceptance.
-  For an online food ordering website, clarify ordering/fulfilment, payment and how
-  incoming orders are received/managed when these are not already specified.
-  Do not ask about JPEG/WebP/SVG unless image-format constraints were raised.
+- Prioritise the actual workflow, essential functionality, user roles, content/data ownership,
+  integrations, privacy/security, platform constraints, performance/accessibility, deadlines
+  and measurable acceptance only where they affect the described project.
+  When the described project actually involves commerce, bookings, transactions or
+  physical fulfilment, clarify the relevant workflow and operational handoff only if
+  those details are missing. Do not assume every project is a website, marketplace,
+  freelance engagement or customer-ordering system.
+  Do not ask about image formats unless file-format constraints were raised.
 - Do not turn vague words like "modern", "engaging" or "smooth animations" into
   implementation-specific questions. If visual direction genuinely matters, ask about
   brand feel or references.
@@ -72,13 +77,17 @@ AMBIGUITY_UNCERTAINTY = {
     "missing": 0.75, "contradictory": 1.0, "partial": 0.45,
 }
 CATEGORY_TEMPLATES = {
-    "visual_design": ("Which visual direction should the project follow?", ["Minimal and modern", "Bold and expressive", "Share a reference"]),
-    "core_functionality": ("What should happen after a customer places an order?", ["Show an order confirmation and status", "Send confirmation and allow order tracking", "Keep it simple: show confirmation only"]),
-    "user_roles": ("Which user types need access, and what should each be allowed to do?", ["Single user type", "Customer and administrator", "Multiple role-based permissions"]),
-    "content_assets": ("Who will provide the menu details and food photos for the website?", ["I'll provide menu, prices and photos", "Use my existing materials and improve them", "I need help creating the content and sourcing images"]),
-    "payment_fulfilment": ("How should customers receive their orders, and how should payment be handled?", ["Pickup with payment at pickup", "Delivery with online or cash payment", "Offer both pickup and delivery"]),
-    "schedule": ("What delivery date or milestone should the project plan target?", ["Fixed deadline", "Milestone-based delivery", "Flexible schedule"]),
-    "acceptance_criteria": ("What measurable conditions will define successful completion?", ["Feature checklist", "Performance and quality targets", "Client review and approval"]),
+    "visual_design": ("What visual direction or reference should guide this part of the project?", ["Follow an existing brand or reference", "Use a new direction proposed for review", "Visual design is not important for this requirement"]),
+    "core_functionality": ("What should the system or service do when this workflow is used?", ["Describe the expected outcome", "Describe the steps and expected outcome", "This behaviour is not needed"]),
+    "user_roles": ("Which user groups need access, and what should each group be allowed to do?", ["One user group with the same permissions", "Separate user groups with different permissions", "Access rules are not needed for this part"]),
+    "content_assets": ("What content, data or materials are required, and who will provide or maintain them?", ["The client will provide and maintain them", "The provider will create or configure them", "Use existing materials or data sources"]),
+    "payment_fulfilment": ("What payment, transaction or fulfilment rules must this part of the solution support?", ["No payment or fulfilment is involved", "Use an existing payment or fulfilment service", "Requirements need to be defined with the provider"]),
+    "schedule": ("Which dates or milestones are fixed, and which parts of the schedule can be adjusted?", ["A fixed completion date", "Milestones with review points", "A flexible schedule"]),
+    "acceptance_criteria": ("What observable result would demonstrate that this requirement is complete and working correctly?", ["A functional checklist", "A measurable quality or performance target", "A client review and sign-off"]),
+    "data_integrations": ("Which systems or data sources must exchange information, and what information should flow between them?", ["No external integration is required", "Connect to an existing system or API", "The data source and ownership need to be decided"]),
+    "security_privacy": ("Does this project handle sensitive or personal information, and what access or protection rules are required?", ["Only public or non-sensitive information", "Role-based access and basic data protection", "Specific privacy, retention or compliance rules apply"]),
+    "platform_compatibility": ("Which devices, operating systems, browsers or deployment environments must this work with?", ["Web browsers across desktop and mobile", "Specific devices or operating systems", "A defined hosting or deployment environment"]),
+    "performance_accessibility": ("Are there measurable performance, availability or accessibility expectations for this project?", ["Standard usability and responsive behaviour", "Defined performance or availability targets", "Specific accessibility requirements"]),
 }
 
 
@@ -153,9 +162,16 @@ def _impact(requirement: dict[str, Any]) -> int:
         str(requirement.get("statement", "")),
         " ".join(requirement.get("unresolved_details", []) or []),
     ]).lower()
-    if any(word in text for word in ("payment", "security", "access", "checkout", "booking", "data source")):
+    if any(word in text for word in (
+        "payment", "security", "privacy", "personal data", "sensitive information",
+        "access", "permissions", "checkout", "booking", "data source", "encryption",
+        "compliance", "authentication",
+    )):
         return 5
-    if any(word in text for word in ("workflow", "integration", "delivery", "authentication", "reporting")):
+    if any(word in text for word in (
+        "workflow", "integration", "api", "database", "delivery", "reporting",
+        "availability", "performance", "deployment",
+    )):
         return 4
     return 3
 
@@ -275,80 +291,106 @@ class BriefReadyPipeline:
         raw["missing_context"] = _normalise_string_list(raw.get("missing_context"))
         extraction = ExtractionResult.model_validate(raw)
 
+        # Clarification categories are mapped from the extracted requirement itself.
+        # The Decision Tree is deliberately advisory only: the current 70-row,
+        # manually authored dataset is too small to decide which business question
+        # should be asked. A classifier must never invent a question category.
         excluded = {
             category.value for category in (
-                request.answered_categories +
-                request.deferred_categories +
-                request.not_applicable_categories
+                request.answered_categories + request.deferred_categories + request.not_applicable_categories
             )
         }
         eligible = CATEGORY_VALUES - excluded
-        # Aggregate the Decision Tree's ranked class probabilities across all
-        # extracted requirements. Keeping only each requirement's top prediction
-        # can collapse an entire brief into one category when the small prototype
-        # tree has a strong class bias. The top alternatives remain model outputs,
-        # but are ranked with the requirement's uncertainty/impact score.
+        requirement_category_map = {
+            "visual_design": "visual_design",
+            "core_functionality": "core_functionality",
+            "user_roles": "user_roles",
+            "content_assets": "content_assets",
+            "payment_fulfilment": "payment_fulfilment",
+            "schedule": "schedule",
+            "acceptance_criteria": "acceptance_criteria",
+            "data_integrations": "data_integrations",
+            "security_privacy": "security_privacy",
+            "platform_compatibility": "platform_compatibility",
+            "performance_accessibility": "performance_accessibility",
+        }
         ranked: dict[str, dict[str, Any]] = {}
+        for req in extraction.requirements:
+            raw_category = str(req.category).lower().replace(" ", "_")
+            category = requirement_category_map.get(raw_category)
+            unresolved_details = list(req.unresolved_details or [])
+            ambiguity = str(req.ambiguity_type or "none").lower()
+            # Only ask about genuine uncertainty. Complete, evidenced requirements
+            # are retained in the scope but do not generate filler questions.
+            if not category or category not in eligible or (ambiguity == "none" and not unresolved_details):
+                continue
+            features = _features(req.model_dump(), request.project_domain)
+            score = _priority(features)
+            if ambiguity == "none" and unresolved_details:
+                score = max(score, 0.35)
+            current = ranked.get(category)
+            if current is None or score > current["priority_score"]:
+                ranked[category] = {
+                    "category": category,
+                    "confidence": 1.0,
+                    "priority_score": score,
+                    "selection_score": score,
+                    "rationale": (
+                        "Selected because this extracted requirement contains unresolved "
+                        "details or an explicit ambiguity. Priority reflects implementation "
+                        "impact, uncertainty and delivery dependencies."
+                    ),
+                    "requirement": req.model_dump(),
+                }
 
+        # The trained classifier is retained as an advisory diagnostic. It is not
+        # allowed to override the requirement's semantic category or suppress a
+        # relevant question. This avoids over-trusting a small synthetic dataset.
+        ml_advisory: list[dict[str, Any]] = []
         if self.tree.ready:
-            for req in extraction.requirements:
-                features = _features(req.model_dump(), request.project_domain)
-                prediction = self.tree.predict(features)
-                score = _priority(features)
-                candidate_limit = 3 if len(extraction.requirements) > 1 else 1
-                for candidate in prediction.get("ranked", [])[:candidate_limit]:
-                    category = candidate["category"]
-                    if category not in eligible:
-                        continue
-                    confidence = float(candidate["confidence"])
-                    # Lower-ranked model classes are discounted, not treated as
-                    # equally likely. This allows category diversity without
-                    # overriding the model's probability distribution.
-                    adjusted_score = score * confidence
-                    current = ranked.get(category)
-                    if current is None or adjusted_score > current["selection_score"]:
-                        ranked[category] = {
-                            "category": category,
-                            "confidence": confidence,
-                            "priority_score": score,
-                            "selection_score": adjusted_score,
-                            "rationale": (
-                                "Ranked by the supervised Decision Tree using its class "
-                                "probability and requirement priority. Priority reflects "
-                                "implementation impact, uncertainty, dependency impact and "
-                                "whether the detail blocks delivery. "
-                                + ("Source evidence was verified." if features.evidence_present else
-                                   "No exact source quotation was verified.")
-                            ),
-                            "requirement": req.model_dump(),
-                        }
+            for item in ranked.values():
+                try:
+                    prediction = self.tree.predict(_features(item["requirement"], request.project_domain))
+                    ml_advisory.append({
+                        "requirement_id": item["requirement"].get("requirement_id"),
+                        "requirement_category": item["category"],
+                        "model_prediction": prediction.get("category"),
+                        "confidence": prediction.get("confidence"),
+                        "agrees_with_requirement_mapping": prediction.get("category") == item["category"],
+                        "model_version": prediction.get("model_version"),
+                        "role": "advisory_only",
+                    })
+                except Exception:
+                    ml_advisory.append({
+                        "requirement_id": item["requirement"].get("requirement_id"),
+                        "requirement_category": item["category"],
+                        "role": "advisory_only",
+                        "status": "unavailable",
+                    })
 
-        ordered = sorted(
-            ranked.values(),
-            key=lambda item: (item["selection_score"], item["priority_score"]),
-            reverse=True,
-        )
+        ordered = sorted(ranked.values(), key=lambda item: item["priority_score"], reverse=True)
         selected = ordered[:min(request.question_budget, 7)]
         questions: list[QuestionCandidate] = []
-
+        _question_provider = None
         if selected:
             question_context = [{
                 "category": item["category"],
                 "requirement": item["requirement"]["statement"],
                 "unresolved_details": item["requirement"]["unresolved_details"],
+                "ambiguity_type": item["requirement"]["ambiguity_type"],
                 "verified_evidence": [e["quote"] for e in item["requirement"]["evidence"]],
                 "priority_score": item["priority_score"],
             } for item in selected]
             try:
                 generated, _question_provider = await self.llm.generate_json(
                     QUESTION_SYSTEM,
-                    "ORIGINAL REQUEST:\n" + request.request_text +
-                    "\nDECISION CANDIDATES:\n" +
-                    json.dumps(question_context, ensure_ascii=False),
+                    "ORIGINAL REQUEST:\\n" + request.request_text +
+                    "\\nDECISION CANDIDATES:\\n" + json.dumps(question_context, ensure_ascii=False),
                 )
                 by_category = {
                     item.get("category"): item
                     for item in generated.get("questions", [])
+                    if isinstance(item, dict) and item.get("category") in eligible
                 }
             except Exception:
                 by_category = {}
@@ -356,27 +398,33 @@ class BriefReadyPipeline:
             for item in selected:
                 category = item["category"]
                 draft = by_category.get(category)
-                # If the LLM successfully responds, do not reinsert candidates
-                # it omitted: omission is its relevance filter, not a failure.
+                # A successful LLM response may omit a candidate to indicate that
+                # it is not worth asking. Only use a fallback after provider failure.
                 if _question_provider and not isinstance(draft, dict):
                     continue
                 fallback_question, fallback_options = CATEGORY_TEMPLATES[category]
                 draft = draft if isinstance(draft, dict) else {}
                 question_text = str(draft.get("question") or fallback_question).strip()
                 options = draft.get("options") or fallback_options
-                if not question_text or not isinstance(options, list) or len(options) < 2:
+                options = [str(value).strip() for value in options if str(value).strip()] if isinstance(options, list) else []
+                if not question_text or len(options) < 2:
                     continue
+                # Reject generic model output that does not refer to the actual
+                # requirement or its missing details; fall back to a category prompt.
+                context_terms = [term.lower() for term in item["requirement"]["statement"].split() if len(term) > 5]
+                if _question_provider and context_terms and not any(term in question_text.lower() for term in context_terms):
+                    question_text = fallback_question
                 questions.append(QuestionCandidate(
                     category=ClarificationCategory(category),
                     priority_score=item["priority_score"],
                     confidence=item["confidence"],
                     rationale=str(draft.get("rationale") or item["rationale"]),
                     question=question_text,
-                    options=[str(value) for value in options if str(value).strip()][:3],
+                    options=options[:4],
                     evidence=item["requirement"]["evidence"],
                 ))
 
-        unresolved = [ClarificationCategory(value) for value in sorted(eligible)]
+        unresolved = [ClarificationCategory(value) for value in sorted(ranked.keys())]
         return AnalyseResponse(
             provider=provider,
             extraction=extraction,
@@ -385,7 +433,8 @@ class BriefReadyPipeline:
             priority_score=selected[0]["priority_score"] if selected else None,
             questions=questions,
             unresolved_categories=unresolved,
-            model_status="ready" if self.tree.ready else "decision_tree_not_trained",
+            model_status="ready" if questions else "no_material_questions",
             source_warnings=(source_warnings or []) + retrieval_warnings,
             retrieval_method=retrieval_method,
+            ml_advisory=ml_advisory,
         )

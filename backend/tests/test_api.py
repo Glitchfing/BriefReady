@@ -72,3 +72,50 @@ def test_ai_decision_event_is_persisted_and_project_scoped(client):
     assert history.status_code == 200
     assert history.json()[0]['response'] == 'Minimal and modern'
     assert history.json()[0]['decision_state'] == 'answered'
+
+
+def test_provider_can_regenerate_expired_or_shared_invitation(client):
+    provider_headers, project = provider_and_project(client)
+    original_code = project["invite_code"]
+    regenerated = client.post(
+        f"/api/projects/{project['id']}/invitation/regenerate",
+        headers=provider_headers,
+    )
+    assert regenerated.status_code == 200
+    new_code = regenerated.json()["invite_code"]
+    assert new_code != original_code
+    assert client.get("/api/invitations/" + original_code).status_code == 404
+    assert client.get("/api/invitations/" + new_code).status_code == 200
+
+
+def test_provider_settings_persist(client):
+    email = "settings-" + uuid.uuid4().hex + "@example.com"
+    registered = client.post("/api/auth/register", json={
+        "name": "Settings Provider", "email": email, "password": "safe-test-password"
+    })
+    headers = {"Authorization": "Bearer " + registered.json()["access_token"]}
+    saved = client.patch("/api/settings", headers=headers, json={
+        "name": "Updated Provider", "workspace_name": "Northstar Studio"
+    })
+    assert saved.status_code == 200
+    assert saved.json()["name"] == "Updated Provider"
+    assert saved.json()["workspace_name"] == "Northstar Studio"
+    restored = client.get("/api/settings", headers=headers)
+    assert restored.status_code == 200
+    assert restored.json()["workspace_name"] == "Northstar Studio"
+
+
+def test_upload_rejects_unsupported_and_mismatched_files(client):
+    provider_headers, project = provider_and_project(client)
+    unsupported = client.post(
+        f"/api/projects/{project['id']}/attachments",
+        headers=provider_headers,
+        files=[("files", ("payload.exe", b"not allowed", "application/octet-stream"))],
+    )
+    assert unsupported.status_code == 415
+    mismatched = client.post(
+        f"/api/projects/{project['id']}/attachments",
+        headers=provider_headers,
+        files=[("files", ("fake.pdf", b"not a pdf", "application/pdf"))],
+    )
+    assert mismatched.status_code == 415

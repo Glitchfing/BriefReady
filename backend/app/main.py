@@ -18,6 +18,10 @@ DB_URL=os.getenv("DATABASE_URL","sqlite:///./briefready.db")
 engine=create_engine(DB_URL,connect_args={"check_same_thread":False} if DB_URL.startswith("sqlite") else {})
 SessionLocal=sessionmaker(engine,autoflush=False,autocommit=False)
 SECRET=os.getenv("JWT_SECRET","local-only-change-this-secret")
+if os.getenv("APP_ENV","development").lower() == "production" and SECRET == "local-only-change-this-secret":
+ raise RuntimeError("JWT_SECRET must be configured for production.")
+MAX_UPLOAD_BYTES=int(os.getenv("MAX_UPLOAD_BYTES",str(15*1024*1024)))
+ALLOWED_UPLOAD_SUFFIXES={".pdf",".png",".jpg",".jpeg",".webp",".txt",".md",".csv"}
 UPLOAD_DIR=Path(os.getenv("UPLOAD_DIR","./uploads")); UPLOAD_DIR.mkdir(parents=True,exist_ok=True)
 
 class Base(DeclarativeBase): pass
@@ -84,6 +88,19 @@ class AIAnalysis(Base):
  provider:Mapped[str]=mapped_column(String(40))
  created_by:Mapped[str]=mapped_column(String(20))
  created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class ScopeVersion(Base):
+ __tablename__="scope_versions"
+ id:Mapped[int]=mapped_column(primary_key=True)
+ project_id:Mapped[int]=mapped_column(ForeignKey("projects.id"),index=True)
+ version:Mapped[int]=mapped_column(Integer)
+ snapshot_json:Mapped[str]=mapped_column(Text)
+ created_by:Mapped[str]=mapped_column(String(20))
+ created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class WorkspaceSetting(Base):
+ __tablename__="workspace_settings"
+ id:Mapped[int]=mapped_column(primary_key=True)
+ user_id:Mapped[int]=mapped_column(ForeignKey("users.id"),unique=True,index=True)
+ workspace_name:Mapped[str]=mapped_column(String(160))
 class DecisionEvent(Base):
  __tablename__="decision_events"
  id:Mapped[int]=mapped_column(primary_key=True)
@@ -123,6 +140,12 @@ def access(project_id,who,s):
  if who["role"]=="client" and who.get("project_id")==project_id:return p
  raise HTTPException(403,"Project access denied")
 def payload(p): return {"id":p.id,"name":p.name,"category":p.category,"client_name":p.client_name,"invite_code":p.invite_code,"status":p.status,"created_at":p.created_at}
+def invitation_expired(p,s):
+ regenerated=s.scalar(select(Event).where(Event.project_id==p.id,Event.event_type=="invitation_regenerated").order_by(Event.id.desc()).limit(1))
+ created=regenerated.created_at if regenerated else p.created_at
+ if created.tzinfo is None: created=created.replace(tzinfo=timezone.utc)
+ return datetime.now(timezone.utc)-created > timedelta(days=int(os.getenv("INVITATION_TTL_DAYS","30")))
+
 def event(s,pid,kind,title,desc,role):
  s.add(Event(project_id=pid,event_type=kind,title=title,description=desc[:180],actor_role=role))
 
@@ -143,6 +166,9 @@ class SubmissionIn(BaseModel):
 class MessageIn(BaseModel): body:str=Field(min_length=1,max_length=4000)
 class EventIn(BaseModel): event_type:str="note"; title:str=Field(min_length=1,max_length=180); description:str=Field(default="",max_length=180)
 class ProjectStatusIn(BaseModel): status:str=Field(min_length=2,max_length=40)
+class SettingsIn(BaseModel):
+ name:str=Field(min_length=2,max_length=120)
+ workspace_name:str=Field(min_length=2,max_length=160)
 class DecisionEventIn(BaseModel):
  analysis_id:int|None=None
  category:str=Field(min_length=2,max_length=60)
@@ -171,7 +197,10 @@ def health():
    "gemini_configured":bool(os.getenv("GEMINI_API_KEY")),
    "vision_configured":bool(os.getenv("GEMINI_API_KEY")),
    "cloud_vision_ocr_configured":bool(os.getenv("GOOGLE_APPLICATION_CREDENTIALS")),
-   "decision_tree_ready":ai_pipeline.tree.ready
+   "ocr_available":bool(os.getenv("GOOGLE_APPLICATION_CREDENTIALS") or os.getenv("GEMINI_API_KEY")),
+   "digital_pdf_extraction":"pymupdf",
+   "decision_tree_ready":ai_pipeline.tree.ready,
+   "decision_tree_role":"advisory_only"
   }
  }
 @app.post("/api/auth/register",status_code=201)
@@ -185,10 +214,33 @@ def login(x:Login,s:Session=Depends(db)):
  u=s.scalar(select(User).where(User.email==x.email.lower()))
  if not u or not verify_pw(x.password,u.password_hash):raise HTTPException(401,"Email or password is incorrect")
  return {"access_token":token(u.id,"provider"),"token_type":"bearer","role":"provider","user":{"id":u.id,"name":u.name,"email":u.email}}
+@app.get("/api/settings")
+def get_settings(w=Depends(identity),s:Session=Depends(db)):
+ if w["role"]!="provider": raise HTTPException(403,"Provider settings are only available to providers.")
+ user=s.get(User,int(w["sub"]))
+ if not user: raise HTTPException(404,"Provider account not found.")
+ setting=s.scalar(select(WorkspaceSetting).where(WorkspaceSetting.user_id==user.id))
+ if setting is None:
+  setting=WorkspaceSetting(user_id=user.id,workspace_name=user.name+"'s workspace")
+  s.add(setting);s.commit();s.refresh(setting)
+ return {"name":user.name,"email":user.email,"workspace_name":setting.workspace_name}
+@app.patch("/api/settings")
+def update_settings(x:SettingsIn,w=Depends(identity),s:Session=Depends(db)):
+ if w["role"]!="provider": raise HTTPException(403,"Provider settings are only available to providers.")
+ user=s.get(User,int(w["sub"]))
+ if not user: raise HTTPException(404,"Provider account not found.")
+ setting=s.scalar(select(WorkspaceSetting).where(WorkspaceSetting.user_id==user.id))
+ if setting is None:
+  setting=WorkspaceSetting(user_id=user.id,workspace_name=x.workspace_name)
+  s.add(setting)
+ user.name=x.name.strip()
+ setting.workspace_name=x.workspace_name.strip()
+ s.commit()
+ return {"name":user.name,"email":user.email,"workspace_name":setting.workspace_name}
 @app.post("/api/projects",status_code=201)
 def create_project(x:ProjectIn,w=Depends(identity),s:Session=Depends(db)):
  if w["role"]!="provider":raise HTTPException(403,"Provider access required")
- code="BR-"+secrets.token_hex(3).upper()
+ code="BR-"+secrets.token_hex(8).upper()
  p=Project(owner_id=int(w["sub"]),name=x.name,category=x.category,client_name=x.client_name,invite_code=code)
  s.add(p);s.flush();event(s,p.id,"created","Project workspace created","Invitation generated for the client","provider");s.commit();s.refresh(p)
  return payload(p)
@@ -200,15 +252,25 @@ def projects(w=Depends(identity),s:Session=Depends(db)):
 def invitation(code:str,s:Session=Depends(db)):
  p=s.scalar(select(Project).where(Project.invite_code==code.upper()))
  if not p:raise HTTPException(404,"Invitation not found")
+ if invitation_expired(p,s):raise HTTPException(410,"This invitation has expired. Ask the provider to generate a new invitation.")
  return {"project":payload(p),"requires_client_name":True}
 @app.post("/api/invitations/{code}/access")
 def join(code:str,x:ClientJoin,s:Session=Depends(db)):
  p=s.scalar(select(Project).where(Project.invite_code==code.upper()))
  if not p:raise HTTPException(404,"Invitation not found")
+ if invitation_expired(p,s):raise HTTPException(410,"This invitation has expired. Ask the provider to generate a new invitation.")
  p.client_name=x.name;event(s,p.id,"client_joined","Client joined the project",x.name,"client");s.commit()
  return {"access_token":token("client:"+str(p.id),"client",p.id),"token_type":"bearer","role":"client","project":payload(p)}
 @app.get("/api/projects/{pid}")
 def get_project(pid:int,w=Depends(identity),s:Session=Depends(db)):return payload(access(pid,w,s))
+@app.post("/api/projects/{pid}/invitation/regenerate")
+def regenerate_invitation(pid:int,w=Depends(identity),s:Session=Depends(db)):
+ p=access(pid,w,s)
+ if w["role"]!="provider": raise HTTPException(403,"Only the provider can regenerate an invitation.")
+ p.invite_code="BR-"+secrets.token_hex(3).upper()
+ event(s,pid,"invitation_regenerated","Client invitation regenerated","A new invitation code was generated; previous code is no longer valid.","provider")
+ s.commit()
+ return payload(p)
 @app.post("/api/projects/{pid}/briefs",status_code=201)
 def add_brief(pid:int,x:BriefIn,w=Depends(identity),s:Session=Depends(db)):
  p=access(pid,w,s);last=s.scalar(select(Brief.round_number).where(Brief.project_id==pid).order_by(Brief.round_number.desc()).limit(1)) or 0
@@ -243,16 +305,42 @@ def add_event(pid:int,x:EventIn,w=Depends(identity),s:Session=Depends(db)):
  return {"id":r.id,"event_type":r.event_type,"title":r.title,"description":r.description,"actor_role":r.actor_role,"created_at":r.created_at}
 @app.post("/api/projects/{pid}/attachments",status_code=201)
 async def upload(pid:int,files:list[UploadFile]=File(...),w=Depends(identity),s:Session=Depends(db)):
- access(pid,w,s);saved=[]
+ access(pid,w,s)
+ if not files or len(files)>5: raise HTTPException(400,"Upload between 1 and 5 files at a time.")
+ saved=[]
+ created_paths=[]
  for f in files:
-  stored=secrets.token_hex(16)+Path(f.filename or "file").suffix.lower();dest=UPLOAD_DIR/stored;size=0
-  with dest.open("wb") as out:
-   while chunk:=await f.read(1024*1024):
-    size+=len(chunk)
-    if size>15*1024*1024:dest.unlink(missing_ok=True);raise HTTPException(413,"File exceeds 15 MB")
-    out.write(chunk)
-  r=Attachment(project_id=pid,name=Path(f.filename or "upload").name,stored_name=stored,content_type=f.content_type,size=size,uploaded_by=w["role"]);s.add(r);s.flush()
-  saved.append({"id":r.id,"name":r.name,"content_type":r.content_type,"size_bytes":r.size})
+  original=Path(f.filename or "upload").name
+  suffix=Path(original).suffix.lower()
+  if suffix not in ALLOWED_UPLOAD_SUFFIXES:
+   raise HTTPException(415,"Unsupported file type. Allowed: PDF, PNG, JPG, WEBP, TXT, MD and CSV.")
+  stored=secrets.token_hex(16)+suffix
+  dest=UPLOAD_DIR/stored
+  size=0
+  try:
+   with dest.open("wb") as out:
+    while chunk:=await f.read(1024*1024):
+     size+=len(chunk)
+     if size>MAX_UPLOAD_BYTES: raise HTTPException(413,"File exceeds the configured upload limit.")
+     out.write(chunk)
+   if size==0: raise HTTPException(400,"Empty files cannot be uploaded.")
+   created_paths.append(dest)
+   with dest.open("rb") as check: header=check.read(16)
+   valid=True
+   if suffix==".pdf": valid=header.startswith(b"%PDF-")
+   elif suffix==".png": valid=header.startswith(bytes([137,80,78,71,13,10,26,10]))
+   elif suffix in {".jpg",".jpeg"}: valid=header.startswith(bytes([255,216,255]))
+   elif suffix==".webp": valid=header.startswith(b"RIFF") and header[8:12]==b"WEBP"
+   if not valid: raise HTTPException(415,"File content does not match its extension.")
+   content_type={".pdf":"application/pdf",".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp",".txt":"text/plain",".md":"text/markdown",".csv":"text/csv"}[suffix]
+   r=Attachment(project_id=pid,name=original,stored_name=stored,content_type=content_type,size=size,uploaded_by=w["role"]);s.add(r);s.flush()
+   saved.append({"id":r.id,"name":r.name,"content_type":r.content_type,"size_bytes":r.size})
+  except Exception:
+   for created in created_paths:
+    created.unlink(missing_ok=True)
+   dest.unlink(missing_ok=True)
+   s.rollback()
+   raise
  s.commit();return {"files":saved}
 @app.get("/api/projects/{pid}/attachments")
 def attachments(pid:int,w=Depends(identity),s:Session=Depends(db)):

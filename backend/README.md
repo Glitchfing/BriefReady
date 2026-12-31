@@ -27,19 +27,19 @@ Health: http://127.0.0.1:8000/health
 
 ## Train and evaluate the Decision Tree
 
-The classifier is a supervised multi-class `sklearn.tree.DecisionTreeClassifier`. It predicts the next clarification category from structured requirement features; it does not approve requirements or infer client intent.
+The classifier is a supervised multi-class `sklearn.tree.DecisionTreeClassifier`. It is an optional advisory diagnostic only. The current 70-row manually authored dataset is too small to decide which business question should be asked, so the production pipeline maps a question category from the extracted requirement itself and uses explicit ambiguity/unresolved details to decide whether to ask. The tree cannot invent, suppress or approve requirements.
 
 ```powershell
 $env:PYTHONPATH="backend"
 python -m app.ai.ml.train
 ```
 
-Training reads `backend/app/ai/ml/data/clarification_scenarios.csv`, uses scenario-grouped holdout and grouped cross-validation, tunes maximum depth/minimum leaf/split sizes, and writes:
+Training reads `backend/app/ai/ml/data/clarification_scenarios.csv`, uses stratified row-level holdout and cross-validation, tunes maximum depth/minimum leaf/split sizes, and writes:
 
 - `backend/app/ai/ml/artifacts/decision_tree.joblib`
 - `backend/app/ai/ml/artifacts/evaluation.json`
 
-The current starter dataset contains 70 manually authored scenarios across seven target classes. It is a small prototype dataset, not production user data. Report held-out metrics and the frequency baseline together; do not claim production generalisation. The training workflow also publishes a short-lived GitHub Actions artifact for the model and evaluation report.
+The current starter dataset contains 70 manually authored scenarios across seven target classes. Its `scenario_group` values are unique per row, so group-level leakage protection cannot be claimed; training now uses stratified row-level splits. It is a small prototype dataset, not production user data. Report held-out metrics and the frequency baseline together; do not claim production generalisation. The classifier is advisory only and does not control question selection. The training workflow also publishes a short-lived GitHub Actions artifact for the model and evaluation report.
 
 ## Hybrid AI configuration
 
@@ -47,7 +47,7 @@ The current starter dataset contains 70 manually authored scenarios across seven
 - Gemini is the fallback for text extraction/question generation when Groq is unavailable or fails.
 - Gemini multimodal analysis describes visual reference cues from uploaded images. These observations are explicitly marked as suggestions, not confirmed client requirements.
 - Google Cloud Vision OCR extracts text from images and scanned PDF pages when `GOOGLE_APPLICATION_CREDENTIALS` is configured.
-- Digital PDFs are parsed with PyMuPDF. Scanned-page OCR is optional and gracefully reports a warning when credentials are absent.
+- Digital PDFs are parsed with PyMuPDF and do not need OCR. Scanned pages use Google Cloud Vision when configured, with Gemini multimodal transcription as a fallback. Embedded PDF images can be OCR'd and visually described; visual descriptions are suggestions, not approved scope.
 - Model names are configurable through `GROQ_MODEL`, `GEMINI_MODEL` and `GEMINI_VISION_MODEL`.
 
 All provider credentials must remain server-side; never expose them through Vite/browser environment variables.
@@ -73,7 +73,7 @@ Example body:
 }
 ```
 
-The endpoint also processes uploaded project attachments. The response contains validated requirement candidates, source-linked quotations, the predicted clarification category, confidence, priority score, generated questions and any source-processing warnings. Unverified quotations are removed; visual-reference observations remain marked as model inference.
+The endpoint also processes uploaded project attachments. The response contains validated requirement candidates, source-linked quotations, ambiguity details, priority scores, relevant generated questions and source-processing warnings. If no material uncertainty remains, the client proceeds directly to scope review rather than being forced through generic questions. Unverified quotations are removed; visual-reference observations remain marked as model inference.
 
 ## Hybrid pipeline responsibilities
 
@@ -99,6 +99,13 @@ The endpoint also processes uploaded project attachments. The response contains 
 - GET/POST /api/projects/{id}/timeline
 - POST/GET /api/projects/{id}/attachments
 - POST /api/projects/{id}/ai/analyse
+- POST /api/projects/{id}/ai/next
+- GET /api/projects/{id}/scope
+- GET /api/projects/{id}/scope/graph
+- POST/GET /api/projects/{id}/scope/versions
+- GET /api/projects/{id}/scope/export
+- POST /api/projects/{id}/scope/approval
+- POST /api/projects/{id}/invitation/regenerate
 - GET /api/projects/{id}/ai/history
 - GET/POST /api/projects/{id}/ai/decisions
 - PATCH /api/projects/{id}/status

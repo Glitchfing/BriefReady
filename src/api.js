@@ -50,6 +50,8 @@ async function request(path, options = {}) {
 
 export const api = {
   health: () => request('/health'),
+  settings: () => request('/api/settings'),
+  updateSettings: payload => request('/api/settings', { method: 'PATCH', body: JSON.stringify(payload) }),
   analyseProject: (id, payload) => request('/api/projects/' + id + '/ai/analyse', {
     method: 'POST', body: JSON.stringify(payload)
   }),
@@ -58,6 +60,23 @@ export const api = {
   nextAdaptiveQuestion: id => request('/api/projects/' + id + '/ai/next', { method: 'POST' }),
   projectScope: id => request('/api/projects/' + id + '/scope'),
   scopeGraph: id => request('/api/projects/' + id + '/scope/graph'),
+  scopeVersions: id => request('/api/projects/' + id + '/scope/versions'),
+  createScopeVersion: id => request('/api/projects/' + id + '/scope/versions', { method: 'POST' }),
+  downloadScope: async id => {
+    const response = await fetch(API_BASE + '/api/projects/' + id + '/scope/export', {
+      headers: getToken() ? { Authorization: 'Bearer ' + getToken() } : {}
+    });
+    if (!response.ok) throw new Error('Could not export the project scope (' + response.status + ').');
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'BriefReady-scope-' + id + '.md';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  },
   scopeApproval: (id, action, note = '') => request('/api/projects/' + id + '/scope/approval', {
     method: 'POST', body: JSON.stringify({ action, note })
   }),
@@ -73,6 +92,7 @@ export const api = {
   projects: () => request('/api/projects'),
   createProject: payload => request('/api/projects', { method: 'POST', body: JSON.stringify(payload) }),
   project: id => request('/api/projects/' + id),
+  regenerateInvitation: id => request('/api/projects/' + id + '/invitation/regenerate', { method: 'POST' }),
   briefs: id => request('/api/projects/' + id + '/briefs'),
   createBrief: (id, payload) => request('/api/projects/' + id + '/briefs', {
     method: 'POST', body: JSON.stringify(payload)
