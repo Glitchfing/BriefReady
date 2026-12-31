@@ -50,6 +50,8 @@ async function request(path, options = {}) {
 
 export const api = {
   health: () => request('/health'),
+  settings: () => request('/api/settings'),
+  updateSettings: payload => request('/api/settings', { method: 'PATCH', body: JSON.stringify(payload) }),
   analyseProject: (id, payload) => request('/api/projects/' + id + '/ai/analyse', {
     method: 'POST', body: JSON.stringify(payload)
   }),
