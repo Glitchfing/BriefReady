@@ -21,6 +21,12 @@ EXTRACTION_SYSTEM = """You are BriefReady's requirement-analysis component.
 Return only valid JSON with keys: summary, requirements, contradictions, missing_context.
 Each requirement must contain: requirement_id, statement, category, actor, action,
 constraints, ambiguity_type, unresolved_details, status, evidence, model_inference.
+Break the request into distinct, atomic requirements rather than merging unrelated
+features into one broad requirement. Extract every materially different workflow,
+user role, visual preference, content/asset need, payment/fulfilment rule, schedule
+constraint and acceptance condition that is actually mentioned. Aim for 3-8
+requirements when the source contains that many distinct details; do not invent
+requirements merely to reach a count. Preserve uncertainty as unresolved_details.
 category must be one of visual_design, core_functionality, user_roles, content_assets,
 payment_fulfilment, schedule, acceptance_criteria. ambiguity_type must be one of none,
 vague, subjective, missing, contradictory or partial.
@@ -254,35 +260,48 @@ class BriefReadyPipeline:
             )
         }
         eligible = CATEGORY_VALUES - excluded
+        # Aggregate the Decision Tree's ranked class probabilities across all
+        # extracted requirements. Keeping only each requirement's top prediction
+        # can collapse an entire brief into one category when the small prototype
+        # tree has a strong class bias. The top alternatives remain model outputs,
+        # but are ranked with the requirement's uncertainty/impact score.
         ranked: dict[str, dict[str, Any]] = {}
 
         if self.tree.ready:
             for req in extraction.requirements:
                 features = _features(req.model_dump(), request.project_domain)
                 prediction = self.tree.predict(features)
-                category = prediction["category"]
-                if category not in eligible:
-                    continue
                 score = _priority(features)
-                current = ranked.get(category)
-                if current is None or score > current["priority_score"]:
-                    ranked[category] = {
-                        "category": category,
-                        "confidence": prediction["confidence"],
-                        "priority_score": score,
-                        "rationale": (
-                            "Selected by the supervised Decision Tree. Priority reflects "
-                            "implementation impact, uncertainty, dependency impact and "
-                            "whether the detail blocks delivery. "
-                            + ("Source evidence was verified." if features.evidence_present else
-                               "No exact source quotation was verified.")
-                        ),
-                        "requirement": req.model_dump(),
-                    }
+                for class_rank, candidate in enumerate(prediction.get("ranked", [])[:3]):
+                    category = candidate["category"]
+                    if category not in eligible:
+                        continue
+                    confidence = float(candidate["confidence"])
+                    # Lower-ranked model classes are discounted, not treated as
+                    # equally likely. This allows category diversity without
+                    # overriding the model's probability distribution.
+                    adjusted_score = score * confidence
+                    current = ranked.get(category)
+                    if current is None or adjusted_score > current["selection_score"]:
+                        ranked[category] = {
+                            "category": category,
+                            "confidence": confidence,
+                            "priority_score": score,
+                            "selection_score": adjusted_score,
+                            "rationale": (
+                                "Ranked by the supervised Decision Tree using its class "
+                                "probability and requirement priority. Priority reflects "
+                                "implementation impact, uncertainty, dependency impact and "
+                                "whether the detail blocks delivery. "
+                                + ("Source evidence was verified." if features.evidence_present else
+                                   "No exact source quotation was verified.")
+                            ),
+                            "requirement": req.model_dump(),
+                        }
 
         ordered = sorted(
             ranked.values(),
-            key=lambda item: (item["priority_score"], item["confidence"]),
+            key=lambda item: (item["selection_score"], item["priority_score"]),
             reverse=True,
         )
         selected = ordered[:request.question_budget]
