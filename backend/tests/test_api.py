@@ -51,3 +51,24 @@ def test_client_cannot_access_another_project(client):
     client_headers = {'Authorization':'Bearer ' + joined.json()['access_token']}
     denied = client.get('/api/projects/' + str(other.json()['id']), headers=client_headers)
     assert denied.status_code == 403
+
+
+def test_ai_decision_event_is_persisted_and_project_scoped(client):
+    provider_headers, project = provider_and_project(client)
+    joined = client.post('/api/invitations/' + project['invite_code'] + '/access', json={'name':'Decision Client'})
+    client_headers = {'Authorization':'Bearer ' + joined.json()['access_token']}
+    saved = client.post(
+        '/api/projects/' + str(project['id']) + '/ai/decisions',
+        headers=client_headers,
+        json={
+            'category':'visual_design',
+            'question':'Which visual direction should the project follow?',
+            'response':'Minimal and modern',
+            'decision_state':'answered',
+        },
+    )
+    assert saved.status_code == 201, saved.text
+    history = client.get('/api/projects/' + str(project['id']) + '/ai/decisions', headers=provider_headers)
+    assert history.status_code == 200
+    assert history.json()[0]['response'] == 'Minimal and modern'
+    assert history.json()[0]['decision_state'] == 'answered'
