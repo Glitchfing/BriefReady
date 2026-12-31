@@ -165,10 +165,62 @@ def export_scope(pid: int, w=Depends(__import__("app.main", fromlist=["identity"
         lines.append(f"  Decision: {decision['response']} ({decision['state']})")
     if not payload["decisions"]:
         lines.append("No clarification decisions recorded.")
-    lines.extend(["", "## Delivery and acceptance notes", "",
-                  "Only requirements and decisions explicitly captured above are confirmed inputs. "
-                  "Timeline, pricing, acceptance criteria and exclusions must be agreed where not yet specified.",
-                  "", "## Scope status", "Candidate requirements require review. Approval events are recorded separately."])
+    def category_items(category):
+        return [req for req in payload["requirements"] if req.get("category") == category]
+
+    lines.extend(["", "## Functional and operational scope", ""])
+    for category in ("core_functionality", "user_roles", "payment_fulfilment", "content_assets", "visual_design"):
+        items = category_items(category)
+        if items:
+            lines.append(f"### {category.replace('_', ' ').title()}")
+            lines.extend([f"- {item.get('statement', '')} [{item.get('status', 'candidate')}]" for item in items])
+            lines.append("")
+
+    lines.extend(["## Deliverables", ""])
+    deliverables = category_items("core_functionality") + category_items("content_assets")
+    if deliverables:
+        lines.extend([f"- {item.get('statement', '')} (candidate; confirm as a deliverable)" for item in deliverables])
+    else:
+        lines.append("No deliverables have been explicitly agreed yet.")
+
+    lines.extend(["", "## Acceptance criteria", ""])
+    acceptance = category_items("acceptance_criteria")
+    if acceptance:
+        lines.extend([f"- {item.get('statement', '')}" for item in acceptance])
+    else:
+        lines.append("Acceptance criteria are not yet specified. Agree observable tests or sign-off conditions before delivery.")
+
+    lines.extend(["", "## Timeline and milestones", ""])
+    schedule = category_items("schedule")
+    if schedule:
+        lines.extend([f"- {item.get('statement', '')}" for item in schedule])
+    else:
+        lines.append("No deadline or milestone schedule has been explicitly agreed.")
+
+    lines.extend(["", "## Exclusions", "",
+                  "No exclusions have been explicitly recorded. The parties should list out-of-scope work before approval.",
+                  "", "## Open decisions and assumptions", ""])
+    open_items = [req for req in payload["requirements"] if req.get("unresolved_details")]
+    for req in open_items:
+        lines.append(f"- {req.get('requirement_id')}: " + "; ".join(req.get("unresolved_details", [])))
+    deferred = [decision for decision in payload["decisions"] if decision.get("state") == "deferred"]
+    for decision in deferred:
+        lines.append(f"- Deferred {decision['category']}: {decision['question']} — {decision['response']}")
+    if not open_items and not deferred:
+        lines.append("No unresolved items were recorded in the latest analysis.")
+
+    lines.extend(["", "## Roles and responsibilities", ""])
+    roles = category_items("user_roles")
+    if roles:
+        lines.extend([f"- {item.get('statement', '')}" for item in roles])
+    else:
+        lines.append("Project roles and responsibilities are not yet explicitly defined.")
+
+    lines.extend(["", "## Approval and version", "",
+                  f"Latest saved scope version: {payload['latest_version'] or 'Not versioned'}.",
+                  "Only client/provider decisions and source-supported candidate requirements are shown above. "
+                  "AI suggestions are not automatically accepted. Timeline, pricing, acceptance criteria and "
+                  "exclusions must be agreed where not explicitly specified."])
     return PlainTextResponse("\n".join(lines), media_type="text/markdown",
                              headers={"Content-Disposition": f'attachment; filename="briefready-scope-{pid}.md"'})
 
