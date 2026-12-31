@@ -72,3 +72,17 @@ def test_ai_decision_event_is_persisted_and_project_scoped(client):
     assert history.status_code == 200
     assert history.json()[0]['response'] == 'Minimal and modern'
     assert history.json()[0]['decision_state'] == 'answered'
+
+
+def test_provider_can_regenerate_expired_or_shared_invitation(client):
+    provider_headers, project = provider_and_project(client)
+    original_code = project["invite_code"]
+    regenerated = client.post(
+        f"/api/projects/{project['id']}/invitation/regenerate",
+        headers=provider_headers,
+    )
+    assert regenerated.status_code == 200
+    new_code = regenerated.json()["invite_code"]
+    assert new_code != original_code
+    assert client.get("/api/invitations/" + original_code).status_code == 404
+    assert client.get("/api/invitations/" + new_code).status_code == 200
