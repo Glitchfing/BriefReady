@@ -1,55 +1,56 @@
 # BriefReady FastAPI backend
 
-FastAPI backend for the BriefReady collaboration workspace and hybrid AI clarification engine.
+FastAPI collaboration backend and hybrid AI clarification pipeline.
 
-## Local setup
+## Local setup (Windows PowerShell)
 
 From the repository root:
 
 ```powershell
-python -m venv .venv
+py -3.11 -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -r backend/requirements.txt
+python -m pip install -r backend/requirements.txt
+$env:PYTHONPATH="backend"
 $env:JWT_SECRET="replace-with-a-long-random-secret"
 $env:GROQ_API_KEY="your-groq-key"
-# Optional fallback provider:
+# Optional Gemini fallback and multimodal visual analysis:
 $env:GEMINI_API_KEY="your-gemini-key"
+# Optional Google Cloud Vision OCR service-account credentials:
+$env:GOOGLE_APPLICATION_CREDENTIALS="backend/secrets/google-vision-service-account.json"
 uvicorn app.main:app --app-dir backend --reload
 ```
+
+If the `py` launcher is also unavailable, install Python 3.11 from python.org, enable the Python launcher and reopen the terminal. Never commit API keys or service-account JSON files.
 
 API docs: http://127.0.0.1:8000/docs  
 Health: http://127.0.0.1:8000/health
 
-## Train the Decision Tree
+## Train and evaluate the Decision Tree
 
-The classifier is a task-specific supervised multi-class Decision Tree. It predicts the next clarification category from structured requirement features; it does not approve requirements or infer client intent.
-
-From the repository root, with the virtual environment active:
-
-```powershell
-python -m app.ai.ml.train --help
-```
-
-Run the module with the backend directory on the Python path:
+The classifier is a supervised multi-class `sklearn.tree.DecisionTreeClassifier`. It predicts the next clarification category from structured requirement features; it does not approve requirements or infer client intent.
 
 ```powershell
 $env:PYTHONPATH="backend"
 python -m app.ai.ml.train
 ```
 
-The training command reads `backend/app/ai/ml/data/clarification_scenarios.csv`, performs a scenario-grouped train/test split, tunes tree depth and leaf/split constraints using grouped cross-validation, and writes:
+Training reads `backend/app/ai/ml/data/clarification_scenarios.csv`, uses scenario-grouped holdout and grouped cross-validation, tunes maximum depth/minimum leaf/split sizes, and writes:
 
 - `backend/app/ai/ml/artifacts/decision_tree.joblib`
 - `backend/app/ai/ml/artifacts/evaluation.json`
 
-The initial dataset contains 42 manually authored scenarios (six per target category). It is prototype data, not production user data. Evaluation output must be reported with this limitation. Do not claim production generalisation from this dataset.
+The current starter dataset contains 70 manually authored scenarios across seven target classes. It is a small prototype dataset, not production user data. Report held-out metrics and the frequency baseline together; do not claim production generalisation. The training workflow also publishes a short-lived GitHub Actions artifact for the model and evaluation report.
 
 ## Hybrid AI configuration
 
 - Groq is the primary provider when `GROQ_API_KEY` is configured.
-- Gemini is used as a fallback when Groq is unavailable or fails.
-- Configure model names through `GROQ_MODEL` and `GEMINI_MODEL`.
-- API credentials must remain server-side; never place them in Vite variables or browser code.
+- Gemini is the fallback for text extraction/question generation when Groq is unavailable or fails.
+- Gemini multimodal analysis describes visual reference cues from uploaded images. These observations are explicitly marked as suggestions, not confirmed client requirements.
+- Google Cloud Vision OCR extracts text from images and scanned PDF pages when `GOOGLE_APPLICATION_CREDENTIALS` is configured.
+- Digital PDFs are parsed with PyMuPDF. Scanned-page OCR is optional and gracefully reports a warning when credentials are absent.
+- Model names are configurable through `GROQ_MODEL`, `GEMINI_MODEL` and `GEMINI_VISION_MODEL`.
+
+All provider credentials must remain server-side; never expose them through Vite/browser environment variables.
 
 ## AI analysis endpoint
 
@@ -64,6 +65,7 @@ Example body:
   "project_domain": "website",
   "request_text": "Build a modern bakery website where customers can browse products and order online.",
   "source_id": "request-text",
+  "decision_context": [],
   "answered_categories": [],
   "deferred_categories": [],
   "not_applicable_categories": [],
@@ -71,18 +73,20 @@ Example body:
 }
 ```
 
-The response contains validated requirement candidates, verified source quotations, the predicted clarification category, confidence, priority score and generated questions. Unverified LLM quotations are removed from the evidence list and are not treated as source-confirmed requirements.
+The endpoint also processes uploaded project attachments. The response contains validated requirement candidates, source-linked quotations, the predicted clarification category, confidence, priority score, generated questions and any source-processing warnings. Unverified quotations are removed; visual-reference observations remain marked as model inference.
 
 ## Hybrid pipeline responsibilities
 
-1. LLM extraction: proposes structured requirements, ambiguity and unresolved details.
-2. Pydantic validation: validates the extraction schema.
-3. Evidence verification: checks each quotation against the preserved original request and calculates exact character offsets.
-4. Decision Tree: predicts a clarification category from structured features.
-5. Eligibility filtering: excludes categories already answered, deferred or marked not applicable.
-6. Priority scoring: ranks eligible items using impact, uncertainty, dependency impact and delivery-blocking status.
-7. LLM question generation: writes a concise, contextual question; deterministic templates provide a constrained fallback.
-8. Human oversight: the client/provider remains responsible for confirming or rejecting requirements.
+1. Ingestion: direct text, digital PDF text extraction, optional Cloud Vision OCR for scanned PDFs/images and optional Gemini visual-reference description.
+2. LLM extraction: proposes structured requirements, ambiguity and unresolved details.
+3. Pydantic validation: validates the extraction schema.
+4. Evidence verification: checks each quotation against a preserved source segment and records exact character offsets/page references.
+5. Decision Tree: predicts the next clarification category from structured features.
+6. Eligibility filtering: excludes categories already answered, deferred or marked not applicable.
+7. Priority scoring: ranks items using impact, uncertainty, dependency impact and delivery-blocking status.
+8. LLM question generation: writes concise contextual questions; deterministic templates provide a constrained fallback.
+9. Adaptive loop: client decisions are fed into the next pass; resolved/deferred categories are excluded.
+10. Human oversight: clients and providers remain responsible for confirming or rejecting requirements.
 
 ## Existing collaboration routes
 
@@ -94,15 +98,20 @@ The response contains validated requirement candidates, verified source quotatio
 - POST/GET /api/projects/{id}/messages
 - GET/POST /api/projects/{id}/timeline
 - POST/GET /api/projects/{id}/attachments
+- POST /api/projects/{id}/ai/analyse
 - PATCH /api/projects/{id}/status
 
-## Run automated API tests
+## Tests
 
 ```powershell
 cd backend
 pytest -q
 ```
 
-## Known MVP boundaries
+## Remaining MVP/production work
 
-The current AI endpoint analyses the submitted text and optional additional text. PDF parsing, image OCR, multimodal visual interpretation, persisted AI decision history and complete document-source provenance are separate integration tasks. SQLite and local uploads are development storage. Before production, add migrations, invitation expiry, email verification, malware scanning, rate limits, audit logs, token rotation, private object storage and a privacy deletion workflow.
+- Embedding-based top-k evidence retrieval for long documents; current verification is exact-quote/source-segment based.
+- Persist AI extraction results, question history and client DecisionEvents in the database.
+- Full multimodal image handling for all PDF page visuals and richer document formats.
+- More labelled, independently reviewed real-world scenarios and repeated evaluation before making generalisation claims.
+- Migrations, invitation expiry, email verification, malware scanning, rate limits, audit logs, token rotation, private object storage and a privacy deletion workflow.
