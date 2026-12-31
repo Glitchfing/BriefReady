@@ -179,7 +179,7 @@ class BriefReadyPipeline:
             evidence, unverified = _verify_evidence(item, sources, request.source_id)
             item["requirement_id"] = str(item.get("requirement_id") or f"REQ-{index:03d}")
             item["evidence"] = [entry.model_dump() for entry in evidence]
-            item["model_inference"] = bool(item.get("model_inference", False) or unverified or not evidence)
+            item["model_inference"] = bool(item.get("model_inference", False) or unverified or not evidence or any(ref.source_type == "visual_reference_suggestion" for ref in evidence))
             item.setdefault("status", "candidate")
         extraction = ExtractionResult.model_validate(raw)
 
