@@ -272,7 +272,8 @@ class BriefReadyPipeline:
                 features = _features(req.model_dump(), request.project_domain)
                 prediction = self.tree.predict(features)
                 score = _priority(features)
-                for class_rank, candidate in enumerate(prediction.get("ranked", [])[:3]):
+                candidate_limit = 3 if len(extraction.requirements) > 1 else 1
+                for candidate in prediction.get("ranked", [])[:candidate_limit]:
                     category = candidate["category"]
                     if category not in eligible:
                         continue
