@@ -90,6 +90,7 @@ export const api = {
   projects: () => request('/api/projects'),
   createProject: payload => request('/api/projects', { method: 'POST', body: JSON.stringify(payload) }),
   project: id => request('/api/projects/' + id),
+  regenerateInvitation: id => request('/api/projects/' + id + '/invitation/regenerate', { method: 'POST' }),
   briefs: id => request('/api/projects/' + id + '/briefs'),
   createBrief: (id, payload) => request('/api/projects/' + id + '/briefs', {
     method: 'POST', body: JSON.stringify(payload)
