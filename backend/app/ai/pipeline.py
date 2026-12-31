@@ -275,80 +275,88 @@ class BriefReadyPipeline:
         raw["missing_context"] = _normalise_string_list(raw.get("missing_context"))
         extraction = ExtractionResult.model_validate(raw)
 
+        # Clarification categories are mapped from the extracted requirement itself.
+        # The Decision Tree is deliberately advisory only: the current 70-row,
+        # manually authored dataset is too small to decide which business question
+        # should be asked. A classifier must never invent a question category.
         excluded = {
             category.value for category in (
-                request.answered_categories +
-                request.deferred_categories +
-                request.not_applicable_categories
+                request.answered_categories + request.deferred_categories + request.not_applicable_categories
             )
         }
         eligible = CATEGORY_VALUES - excluded
-        # Aggregate the Decision Tree's ranked class probabilities across all
-        # extracted requirements. Keeping only each requirement's top prediction
-        # can collapse an entire brief into one category when the small prototype
-        # tree has a strong class bias. The top alternatives remain model outputs,
-        # but are ranked with the requirement's uncertainty/impact score.
+        requirement_category_map = {
+            "visual_design": "visual_design",
+            "core_functionality": "core_functionality",
+            "user_roles": "user_roles",
+            "content_assets": "content_assets",
+            "payment_fulfilment": "payment_fulfilment",
+            "schedule": "schedule",
+            "acceptance_criteria": "acceptance_criteria",
+        }
         ranked: dict[str, dict[str, Any]] = {}
+        for req in extraction.requirements:
+            raw_category = str(req.category).lower().replace(" ", "_")
+            category = requirement_category_map.get(raw_category)
+            unresolved_details = list(req.unresolved_details or [])
+            ambiguity = str(req.ambiguity_type or "none").lower()
+            # Only ask about genuine uncertainty. Complete, evidenced requirements
+            # are retained in the scope but do not generate filler questions.
+            if not category or category not in eligible or (ambiguity == "none" and not unresolved_details):
+                continue
+            features = _features(req.model_dump(), request.project_domain)
+            score = _priority(features)
+            if ambiguity == "none" and unresolved_details:
+                score = max(score, 0.35)
+            current = ranked.get(category)
+            if current is None or score > current["priority_score"]:
+                ranked[category] = {
+                    "category": category,
+                    "confidence": 1.0,
+                    "priority_score": score,
+                    "selection_score": score,
+                    "rationale": (
+                        "Selected because this extracted requirement contains unresolved "
+                        "details or an explicit ambiguity. Priority reflects implementation "
+                        "impact, uncertainty and delivery dependencies."
+                    ),
+                    "requirement": req.model_dump(),
+                }
 
+        # The trained classifier is retained as an advisory diagnostic. It is not
+        # allowed to override the requirement's semantic category or suppress a
+        # relevant question. This avoids over-trusting a small synthetic dataset.
         if self.tree.ready:
-            for req in extraction.requirements:
-                features = _features(req.model_dump(), request.project_domain)
-                prediction = self.tree.predict(features)
-                score = _priority(features)
-                candidate_limit = 3 if len(extraction.requirements) > 1 else 1
-                for candidate in prediction.get("ranked", [])[:candidate_limit]:
-                    category = candidate["category"]
-                    if category not in eligible:
-                        continue
-                    confidence = float(candidate["confidence"])
-                    # Lower-ranked model classes are discounted, not treated as
-                    # equally likely. This allows category diversity without
-                    # overriding the model's probability distribution.
-                    adjusted_score = score * confidence
-                    current = ranked.get(category)
-                    if current is None or adjusted_score > current["selection_score"]:
-                        ranked[category] = {
-                            "category": category,
-                            "confidence": confidence,
-                            "priority_score": score,
-                            "selection_score": adjusted_score,
-                            "rationale": (
-                                "Ranked by the supervised Decision Tree using its class "
-                                "probability and requirement priority. Priority reflects "
-                                "implementation impact, uncertainty, dependency impact and "
-                                "whether the detail blocks delivery. "
-                                + ("Source evidence was verified." if features.evidence_present else
-                                   "No exact source quotation was verified.")
-                            ),
-                            "requirement": req.model_dump(),
-                        }
+            for item in ranked.values():
+                try:
+                    prediction = self.tree.predict(_features(item["requirement"], request.project_domain))
+                    item["ml_advisory"] = prediction
+                except Exception:
+                    item["ml_advisory"] = {"status": "unavailable"}
 
-        ordered = sorted(
-            ranked.values(),
-            key=lambda item: (item["selection_score"], item["priority_score"]),
-            reverse=True,
-        )
+        ordered = sorted(ranked.values(), key=lambda item: item["priority_score"], reverse=True)
         selected = ordered[:min(request.question_budget, 7)]
         questions: list[QuestionCandidate] = []
-
+        _question_provider = None
         if selected:
             question_context = [{
                 "category": item["category"],
                 "requirement": item["requirement"]["statement"],
                 "unresolved_details": item["requirement"]["unresolved_details"],
+                "ambiguity_type": item["requirement"]["ambiguity_type"],
                 "verified_evidence": [e["quote"] for e in item["requirement"]["evidence"]],
                 "priority_score": item["priority_score"],
             } for item in selected]
             try:
                 generated, _question_provider = await self.llm.generate_json(
                     QUESTION_SYSTEM,
-                    "ORIGINAL REQUEST:\n" + request.request_text +
-                    "\nDECISION CANDIDATES:\n" +
-                    json.dumps(question_context, ensure_ascii=False),
+                    "ORIGINAL REQUEST:\\n" + request.request_text +
+                    "\\nDECISION CANDIDATES:\\n" + json.dumps(question_context, ensure_ascii=False),
                 )
                 by_category = {
                     item.get("category"): item
                     for item in generated.get("questions", [])
+                    if isinstance(item, dict) and item.get("category") in eligible
                 }
             except Exception:
                 by_category = {}
@@ -356,23 +364,29 @@ class BriefReadyPipeline:
             for item in selected:
                 category = item["category"]
                 draft = by_category.get(category)
-                # If the LLM successfully responds, do not reinsert candidates
-                # it omitted: omission is its relevance filter, not a failure.
+                # A successful LLM response may omit a candidate to indicate that
+                # it is not worth asking. Only use a fallback after provider failure.
                 if _question_provider and not isinstance(draft, dict):
                     continue
                 fallback_question, fallback_options = CATEGORY_TEMPLATES[category]
                 draft = draft if isinstance(draft, dict) else {}
                 question_text = str(draft.get("question") or fallback_question).strip()
                 options = draft.get("options") or fallback_options
-                if not question_text or not isinstance(options, list) or len(options) < 2:
+                options = [str(value).strip() for value in options if str(value).strip()] if isinstance(options, list) else []
+                if not question_text or len(options) < 2:
                     continue
+                # Reject generic model output that does not refer to the actual
+                # requirement or its missing details; fall back to a category prompt.
+                context_terms = [term.lower() for term in item["requirement"]["statement"].split() if len(term) > 5]
+                if _question_provider and context_terms and not any(term in question_text.lower() for term in context_terms):
+                    question_text = fallback_question
                 questions.append(QuestionCandidate(
                     category=ClarificationCategory(category),
                     priority_score=item["priority_score"],
                     confidence=item["confidence"],
                     rationale=str(draft.get("rationale") or item["rationale"]),
                     question=question_text,
-                    options=[str(value) for value in options if str(value).strip()][:3],
+                    options=options[:4],
                     evidence=item["requirement"]["evidence"],
                 ))
 
