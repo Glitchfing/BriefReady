@@ -15,6 +15,7 @@ from .schemas import (
     QuestionCandidate,
 )
 from .ml.decision_tree import DecisionTreeEngine
+from .retrieval import retrieve_relevant_segments
 
 EXTRACTION_SYSTEM = """You are BriefReady's requirement-analysis component.
 Return only valid JSON with keys: summary, requirements, contradictions, missing_context.
@@ -163,14 +164,22 @@ class BriefReadyPipeline:
         }
         for segment in source_segments or []:
             sources[segment.source_id] = segment
+        retrieved_segments, retrieval_method, retrieval_warnings = retrieve_relevant_segments(
+            request.request_text + " " + " ".join(request.decision_context),
+            list(source_segments or []),
+            top_k=8,
+        )
+        selected_sources = [sources[request.source_id], *retrieved_segments]
         source_context = [
             {
                 "source_id": segment.source_id,
                 "source_type": segment.source_type,
                 "page_number": segment.page_number,
-                "text": segment.text,
+                "extraction_method": segment.extraction_method,
+                "extraction_status": segment.extraction_status,
+                "text": segment.text[:12000],
             }
-            for segment in sources.values()
+            for segment in selected_sources
         ]
         raw, provider = await self.llm.generate_json(
             EXTRACTION_SYSTEM,
@@ -275,5 +284,6 @@ class BriefReadyPipeline:
             questions=questions,
             unresolved_categories=unresolved,
             model_status="ready" if self.tree.ready else "decision_tree_not_trained",
-            source_warnings=source_warnings or [],
+            source_warnings=(source_warnings or []) + retrieval_warnings,
+            retrieval_method=retrieval_method,
         )
