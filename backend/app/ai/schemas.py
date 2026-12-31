@@ -89,4 +89,5 @@ class AnalyseResponse(BaseModel):
     questions: list[QuestionCandidate]
     unresolved_categories: list[ClarificationCategory]
     model_status: str
+    analysis_id: int | None = None
     source_warnings: list[str] = Field(default_factory=list)
