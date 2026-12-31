@@ -32,6 +32,14 @@ class RequirementCandidate(BaseModel):
     evidence: list[EvidenceReference] = Field(default_factory=list)
     model_inference: bool = False
 
+class SourceSegment(BaseModel):
+    source_id: str
+    source_type: str
+    text: str
+    page_number: int | None = None
+    extraction_method: str
+    extraction_status: str = "success"
+
 class ExtractionResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
     summary: str
@@ -81,3 +89,4 @@ class AnalyseResponse(BaseModel):
     questions: list[QuestionCandidate]
     unresolved_categories: list[ClarificationCategory]
     model_status: str
+    source_warnings: list[str] = Field(default_factory=list)
