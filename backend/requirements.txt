@@ -9,3 +9,5 @@ httpx==0.28.1
 scikit-learn==1.6.1
 pandas==2.2.3
 joblib==1.4.2
+PyMuPDF==1.25.3
+google-cloud-vision==3.10.1
