@@ -189,7 +189,10 @@ def health():
    "gemini_configured":bool(os.getenv("GEMINI_API_KEY")),
    "vision_configured":bool(os.getenv("GEMINI_API_KEY")),
    "cloud_vision_ocr_configured":bool(os.getenv("GOOGLE_APPLICATION_CREDENTIALS")),
-   "decision_tree_ready":ai_pipeline.tree.ready
+   "ocr_available":bool(os.getenv("GOOGLE_APPLICATION_CREDENTIALS") or os.getenv("GEMINI_API_KEY")),
+   "digital_pdf_extraction":"pymupdf",
+   "decision_tree_ready":ai_pipeline.tree.ready,
+   "decision_tree_role":"advisory_only"
   }
  }
 @app.post("/api/auth/register",status_code=201)
