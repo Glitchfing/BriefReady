@@ -135,8 +135,9 @@ def access(project_id,who,s):
  if who["role"]=="client" and who.get("project_id")==project_id:return p
  raise HTTPException(403,"Project access denied")
 def payload(p): return {"id":p.id,"name":p.name,"category":p.category,"client_name":p.client_name,"invite_code":p.invite_code,"status":p.status,"created_at":p.created_at}
-def invitation_expired(p):
- created=p.created_at
+def invitation_expired(p,s):
+ regenerated=s.scalar(select(Event).where(Event.project_id==p.id,Event.event_type=="invitation_regenerated").order_by(Event.id.desc()).limit(1))
+ created=regenerated.created_at if regenerated else p.created_at
  if created.tzinfo is None: created=created.replace(tzinfo=timezone.utc)
  return datetime.now(timezone.utc)-created > timedelta(days=int(os.getenv("INVITATION_TTL_DAYS","30")))
 
@@ -217,7 +218,7 @@ def projects(w=Depends(identity),s:Session=Depends(db)):
 def invitation(code:str,s:Session=Depends(db)):
  p=s.scalar(select(Project).where(Project.invite_code==code.upper()))
  if not p:raise HTTPException(404,"Invitation not found")
- if invitation_expired(p):raise HTTPException(410,"This invitation has expired. Ask the provider to generate a new invitation.")
+ if invitation_expired(p,s):raise HTTPException(410,"This invitation has expired. Ask the provider to generate a new invitation.")
  return {"project":payload(p),"requires_client_name":True}
 @app.post("/api/invitations/{code}/access")
 def join(code:str,x:ClientJoin,s:Session=Depends(db)):
@@ -228,6 +229,14 @@ def join(code:str,x:ClientJoin,s:Session=Depends(db)):
  return {"access_token":token("client:"+str(p.id),"client",p.id),"token_type":"bearer","role":"client","project":payload(p)}
 @app.get("/api/projects/{pid}")
 def get_project(pid:int,w=Depends(identity),s:Session=Depends(db)):return payload(access(pid,w,s))
+@app.post("/api/projects/{pid}/invitation/regenerate")
+def regenerate_invitation(pid:int,w=Depends(identity),s:Session=Depends(db)):
+ p=access(pid,w,s)
+ if w["role"]!="provider": raise HTTPException(403,"Only the provider can regenerate an invitation.")
+ p.invite_code="BR-"+secrets.token_hex(3).upper()
+ event(s,pid,"invitation_regenerated","Client invitation regenerated","A new invitation code was generated; previous code is no longer valid.","provider")
+ s.commit()
+ return payload(p)
 @app.post("/api/projects/{pid}/briefs",status_code=201)
 def add_brief(pid:int,x:BriefIn,w=Depends(identity),s:Session=Depends(db)):
  p=access(pid,w,s);last=s.scalar(select(Brief.round_number).where(Brief.project_id==pid).order_by(Brief.round_number.desc()).limit(1)) or 0
