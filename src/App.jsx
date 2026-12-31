@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { api, setSession } from './api.js';
+import { api, getToken, setSession, clearSession } from './api.js';
 
 const seedProject={name:'Bakery website and online ordering',client:'Aarav Mehta',category:'Website development',status:'Awaiting review',code:'BR-CAKE-204',description:'A warm, modern website for a neighbourhood bakery. Customers should be able to browse cakes, see prices and place orders for pickup.',extra:'Show the amount for each product and make it easy to ask for a custom cake.',files:['bakery-reference.png','sample-menu.pdf'],answers:['Show price beside every product','Cart and checkout on the website','Send order confirmation by email and show it in the dashboard'],messages:[{from:'provider',text:'Thanks for sharing the details. I’ll review the scope and flag anything that needs a decision.',time:'10:24 AM'}]};
 function readInviteProject(){const params=new URLSearchParams(window.location.search);const code=params.get('invite');const raw=params.get('project');if(!code||!raw)return null;try{const data=JSON.parse(raw);if(!data||String(data.code||'').toUpperCase()!==String(code).toUpperCase()||!data.name)return null;return {...seedProject,...data,client:'Project guest',description:'Your client has not submitted a brief yet.',extra:'',files:[],answers:[],messages:[]}}catch{return null}}
@@ -21,6 +21,33 @@ export default function App(){
  const fileRef=useRef(null);
  const notify=s=>{setToast(s);window.clearTimeout(window.__brToast);window.__brToast=window.setTimeout(()=>setToast(''),2600)};
  const invitation=window.location.origin+'/?invite='+encodeURIComponent(project.code);
+ useEffect(()=>{
+  if(!getToken()) return;
+  let alive=true;
+  (async()=>{
+   try{
+    const session=await api.me();
+    if(!alive)return;
+    if(session.role==='provider'){
+     setProviderName(session.user.name);
+     const list=await api.projects();if(!alive)return;setProjects(list);
+     if(list.length){
+      const p=list[0];setProjectId(p.id);localStorage.setItem('briefready-project-id',p.id);
+      setProject(old=>({...old,name:p.name,category:p.category,client:p.client_name||'Project guest',code:p.invite_code,status:p.status}));
+     }
+     setScreen('provider');
+    }else if(session.role==='client'){
+     const requestedCode=new URLSearchParams(window.location.search).get('invite');
+     if(requestedCode&&session.project.invite_code.toUpperCase()!==requestedCode.toUpperCase()) return;
+     setClientIdentity(session.user.name);setProjectId(session.project.id);
+     localStorage.setItem('briefready-project-id',session.project.id);
+     setProject(old=>({...old,name:session.project.name,category:session.project.category,client:session.user.name,code:session.project.invite_code,status:session.project.status}));
+     setScreen('clientDashboard');
+    }
+   }catch(err){clearSession();console.warn('Saved BriefReady session expired:',err.message);}
+  })();
+  return ()=>{alive=false};
+ },[]);
  useEffect(()=>{
   if(!projectId||!['provider','clientDashboard'].includes(screen)) return;
   let alive=true;
