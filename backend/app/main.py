@@ -137,6 +137,19 @@ def login(x:Login,s:Session=Depends(db)):
  u=s.scalar(select(User).where(User.email==x.email.lower()))
  if not u or not verify_pw(x.password,u.password_hash):raise HTTPException(401,"Email or password is incorrect")
  return {"access_token":token(u.id,"provider"),"token_type":"bearer","role":"provider","user":{"id":u.id,"name":u.name,"email":u.email}}
+@app.get("/api/auth/me")
+def current_user(w=Depends(identity),s:Session=Depends(db)):
+ if w["role"]=="provider":
+  u=s.get(User,int(w["sub"]))
+  if not u: raise HTTPException(401,"Provider account not found")
+  return {"role":"provider","user":{"id":u.id,"name":u.name,"email":u.email}}
+ if w["role"]=="client":
+  pid=w.get("project_id")
+  p=s.get(Project,pid) if pid else None
+  if not p: raise HTTPException(401,"Client project session is invalid")
+  return {"role":"client","user":{"name":p.client_name or "Client"},"project":payload(p)}
+ raise HTTPException(401,"Unsupported session role")
+
 @app.post("/api/projects",status_code=201)
 def create_project(x:ProjectIn,w=Depends(identity),s:Session=Depends(db)):
  if w["role"]!="provider":raise HTTPException(403,"Provider access required")
@@ -181,7 +194,7 @@ def submissions(pid:int,w=Depends(identity),s:Session=Depends(db)):
  access(pid,w,s);return [{"id":r.id,"phase":r.phase,"part":r.part,"title":r.title,"description":r.description,"submitted_by":r.submitted_by,"created_at":r.created_at} for r in s.scalars(select(Submission).where(Submission.project_id==pid).order_by(Submission.created_at)).all()]
 @app.post("/api/projects/{pid}/messages",status_code=201)
 def send_message(pid:int,x:MessageIn,w=Depends(identity),s:Session=Depends(db)):
- p=access(pid,w,s);sender=p.client_name if w["role"]=="client" else "Service provider";r=Message(project_id=pid,role=w["role"],sender=sender or w["role"],body=x.body.strip());s.add(r);event(s,pid,"message","New project message",x.body,w["role"]);s.commit();s.refresh(r)
+ p=access(pid,w,s);sender=p.client_name if w["role"]=="client" else (s.get(User,int(w["sub"])).name if s.get(User,int(w["sub"])) else "Service provider");r=Message(project_id=pid,role=w["role"],sender=sender or w["role"],body=x.body.strip());s.add(r);event(s,pid,"message","New project message",x.body,w["role"]);s.commit();s.refresh(r)
  return {"id":r.id,"role":r.role,"sender":r.sender,"body":r.body,"created_at":r.created_at}
 @app.get("/api/projects/{pid}/messages")
 def messages(pid:int,w=Depends(identity),s:Session=Depends(db)):
