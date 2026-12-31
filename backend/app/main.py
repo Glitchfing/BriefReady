@@ -71,6 +71,26 @@ class Attachment(Base):
  name:Mapped[str]=mapped_column(String(255)); stored_name:Mapped[str]=mapped_column(String(255),unique=True)
  content_type:Mapped[str|None]=mapped_column(String(120),nullable=True); size:Mapped[int]=mapped_column(Integer)
  uploaded_by:Mapped[str]=mapped_column(String(20))
+class AIAnalysis(Base):
+ __tablename__="ai_analyses"
+ id:Mapped[int]=mapped_column(primary_key=True)
+ project_id:Mapped[int]=mapped_column(ForeignKey("projects.id"),index=True)
+ request_text:Mapped[str]=mapped_column(Text)
+ result_json:Mapped[str]=mapped_column(Text)
+ provider:Mapped[str]=mapped_column(String(40))
+ created_by:Mapped[str]=mapped_column(String(20))
+ created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class DecisionEvent(Base):
+ __tablename__="decision_events"
+ id:Mapped[int]=mapped_column(primary_key=True)
+ project_id:Mapped[int]=mapped_column(ForeignKey("projects.id"),index=True)
+ analysis_id:Mapped[int|None]=mapped_column(ForeignKey("ai_analyses.id"),nullable=True)
+ category:Mapped[str]=mapped_column(String(60))
+ question:Mapped[str]=mapped_column(Text)
+ response:Mapped[str]=mapped_column(Text)
+ decision_state:Mapped[str]=mapped_column(String(20))
+ created_by:Mapped[str]=mapped_column(String(20))
+ created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 Base.metadata.create_all(engine)
 
 def db():
@@ -119,6 +139,12 @@ class SubmissionIn(BaseModel):
 class MessageIn(BaseModel): body:str=Field(min_length=1,max_length=4000)
 class EventIn(BaseModel): event_type:str="note"; title:str=Field(min_length=1,max_length=180); description:str=Field(default="",max_length=180)
 class ProjectStatusIn(BaseModel): status:str=Field(min_length=2,max_length=40)
+class DecisionEventIn(BaseModel):
+ analysis_id:int|None=None
+ category:str=Field(min_length=2,max_length=60)
+ question:str=Field(min_length=3,max_length=2000)
+ response:str=Field(min_length=1,max_length=4000)
+ decision_state:str=Field(default="answered",pattern="^(answered|deferred|edited|rejected)$")
 
 app=FastAPI(title="BriefReady API",version="0.1.0",description="BriefReady collaboration API with evidence-grounded hybrid LLM and ML clarification pipeline.")
 origins=os.getenv("CORS_ORIGINS","http://localhost:5173,http://127.0.0.1:5173").split(",")
@@ -264,8 +290,33 @@ async def analyse_project_request(pid:int,x:AnalyseRequest,w=Depends(identity),s
   source_warnings.extend(warnings)
  try:
   result=await ai_pipeline.analyse(x,source_segments,source_warnings)
+  row=AIAnalysis(project_id=pid,request_text=x.request_text,result_json=result.model_dump_json(),provider=result.provider,created_by=w["role"])
+  s.add(row);s.flush()
+  result.analysis_id=row.id
+  row.result_json=result.model_dump_json()
+  event(s,pid,"ai_analysis","AI clarification analysis completed","Generated "+str(len(result.questions))+" candidate questions",w["role"])
+  s.commit()
   return result.model_dump(mode="json")
  except LLMUnavailable as exc:
   raise HTTPException(503,str(exc))
  except ValueError as exc:
   raise HTTPException(422,"AI output could not be validated: "+str(exc))
+
+
+@app.get("/api/projects/{pid}/ai/history")
+def ai_history(pid:int,w=Depends(identity),s:Session=Depends(db)):
+ access(pid,w,s)
+ rows=s.scalars(select(AIAnalysis).where(AIAnalysis.project_id==pid).order_by(AIAnalysis.created_at.desc())).all()
+ return [{"id":r.id,"provider":r.provider,"created_by":r.created_by,"created_at":r.created_at,"result":json.loads(r.result_json)} for r in rows]
+
+@app.post("/api/projects/{pid}/ai/decisions",status_code=201)
+def save_ai_decision(pid:int,x:DecisionEventIn,w=Depends(identity),s:Session=Depends(db)):
+ access(pid,w,s)
+ if x.analysis_id is not None:
+  analysis=s.scalar(select(AIAnalysis).where(AIAnalysis.id==x.analysis_id,AIAnalysis.project_id==pid))
+  if not analysis: raise HTTPException(404,"AI analysis not found for this project")
+ row=DecisionEvent(project_id=pid,analysis_id=x.analysis_id,category=x.category,question=x.question,response=x.response,decision_state=x.decision_state,created_by=w["role"])
+ s.add(row)
+ event(s,pid,"decision_"+x.decision_state,"Clarification decision · "+x.category,x.response,w["role"])
+ s.commit();s.refresh(row)
+ return {"id":row.id,"analysis_id":row.analysis_id,"category":row.category,"decision_state":row.decision_state,"created_at":row.created_at}
