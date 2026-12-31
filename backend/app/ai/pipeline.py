@@ -36,12 +36,38 @@ Client decisions supplied separately are authoritative responses, but they are n
 Do not treat visual or inferred suggestions as confirmed requirements. If uncertain,
 state the uncertainty in ambiguity_type or unresolved_details."""
 
-QUESTION_SYSTEM = """You are BriefReady's clarification-question writer.
-Return only JSON: { "questions": [ { "category": "...", "rationale": "...",
-"question": "...", "options": ["...", "..."] } ] }.
-Use only the supplied context. Ask one decision per question, avoid repeating answered
-details, explain why the decision matters, provide 2-3 concrete alternatives when useful,
-and allow the client to correct the options or defer. Never invent confirmed scope."""
+QUESTION_SYSTEM = """You are BriefReady's senior business analyst. Your job is to ask the
+smallest number of high-value questions needed to remove uncertainty from a client's
+actual project request, not to ask generic design or implementation trivia.
+
+Return only JSON:
+{ "questions": [ { "category": "...", "rationale": "...", "question": "...",
+"options": ["...", "..."] } ] }.
+
+For every supplied decision candidate:
+- Base the question on that candidate's requirement and unresolved_details. The question
+  must resolve a real ambiguity in the client's request, not merely be related to its topic.
+- Prioritise business workflow, customer journey, essential functionality, payment and
+  fulfilment, user roles, content responsibilities, deadlines and measurable acceptance.
+- Ask about outcomes and business rules before technical implementation preferences.
+  For example, for an online food ordering website, clarify whether customers order for
+  pickup, delivery or both; how payment works; and what happens after an order is placed.
+  Do not ask whether product images should be JPEG, WebP or SVG unless the client has
+  explicitly raised image-format constraints.
+- A phrase such as "modern", "engaging", "easy to use" or "smooth animations" is not by
+  itself a reason to ask about a full-screen video or a specific visual asset. If visual
+  direction genuinely blocks the brief, ask about the desired brand feel or provide
+  reference-led options instead of prescribing a technical presentation.
+- Do not invent features, business rules, deadlines, roles, payment methods or delivery
+  modes. If the request does not establish that a feature exists, phrase it as a neutral
+  clarification rather than assuming it.
+- Ask one decision per question. Options must be mutually distinct, concise, understandable
+  to a non-technical client and grounded in the request. Include "Other / I'll specify"
+  where useful. Do not use implementation jargon.
+- Do not repeat information already stated or ask for details already answered in the
+  decision context. Do not generate near-duplicate questions across categories.
+- Explain briefly why the answer matters. Allow the client to correct the options or defer.
+Never present model inferences as confirmed scope."""
 
 CATEGORY_VALUES = {item.value for item in ClarificationCategory}
 AMBIGUITY_UNCERTAINTY = {
@@ -50,10 +76,10 @@ AMBIGUITY_UNCERTAINTY = {
 }
 CATEGORY_TEMPLATES = {
     "visual_design": ("Which visual direction should the project follow?", ["Minimal and modern", "Bold and expressive", "Share a reference"]),
-    "core_functionality": ("Which core workflow must the solution support first?", ["Basic essential workflow", "Complete end-to-end workflow", "Describe a different workflow"]),
+    "core_functionality": ("What should happen after a customer places an order?", ["Show an order confirmation and status", "Send confirmation and allow order tracking", "Keep it simple: show confirmation only"]),
     "user_roles": ("Which user types need access, and what should each be allowed to do?", ["Single user type", "Customer and administrator", "Multiple role-based permissions"]),
-    "content_assets": ("Which content and assets will be supplied for this project?", ["Client supplies all content", "Use existing assets and adapt them", "Content creation is required"]),
-    "payment_fulfilment": ("How should payment and fulfilment work?", ["Online payment and delivery", "Pay on delivery or pickup", "Enquiry only; no checkout"]),
+    "content_assets": ("Who will provide the menu details and food photos for the website?", ["I'll provide menu, prices and photos", "Use my existing materials and improve them", "I need help creating the content and sourcing images"]),
+    "payment_fulfilment": ("How should customers receive their orders, and how should payment be handled?", ["Pickup with payment at pickup", "Delivery with online or cash payment", "Offer both pickup and delivery"]),
     "schedule": ("What delivery date or milestone should the project plan target?", ["Fixed deadline", "Milestone-based delivery", "Flexible schedule"]),
     "acceptance_criteria": ("What measurable conditions will define successful completion?", ["Feature checklist", "Performance and quality targets", "Client review and approval"]),
 }
