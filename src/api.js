@@ -60,6 +60,21 @@ export const api = {
   scopeGraph: id => request('/api/projects/' + id + '/scope/graph'),
   scopeVersions: id => request('/api/projects/' + id + '/scope/versions'),
   createScopeVersion: id => request('/api/projects/' + id + '/scope/versions', { method: 'POST' }),
+  downloadScope: async id => {
+    const response = await fetch(API_BASE + '/api/projects/' + id + '/scope/export', {
+      headers: getToken() ? { Authorization: 'Bearer ' + getToken() } : {}
+    });
+    if (!response.ok) throw new Error('Could not export the project scope (' + response.status + ').');
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'BriefReady-scope-' + id + '.md';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  },
   scopeApproval: (id, action, note = '') => request('/api/projects/' + id + '/scope/approval', {
     method: 'POST', body: JSON.stringify({ action, note })
   }),
