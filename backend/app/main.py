@@ -255,16 +255,37 @@ def add_event(pid:int,x:EventIn,w=Depends(identity),s:Session=Depends(db)):
  return {"id":r.id,"event_type":r.event_type,"title":r.title,"description":r.description,"actor_role":r.actor_role,"created_at":r.created_at}
 @app.post("/api/projects/{pid}/attachments",status_code=201)
 async def upload(pid:int,files:list[UploadFile]=File(...),w=Depends(identity),s:Session=Depends(db)):
- access(pid,w,s);saved=[]
+ access(pid,w,s)
+ if not files or len(files)>5: raise HTTPException(400,"Upload between 1 and 5 files at a time.")
+ saved=[]
  for f in files:
-  stored=secrets.token_hex(16)+Path(f.filename or "file").suffix.lower();dest=UPLOAD_DIR/stored;size=0
-  with dest.open("wb") as out:
-   while chunk:=await f.read(1024*1024):
-    size+=len(chunk)
-    if size>15*1024*1024:dest.unlink(missing_ok=True);raise HTTPException(413,"File exceeds 15 MB")
-    out.write(chunk)
-  r=Attachment(project_id=pid,name=Path(f.filename or "upload").name,stored_name=stored,content_type=f.content_type,size=size,uploaded_by=w["role"]);s.add(r);s.flush()
-  saved.append({"id":r.id,"name":r.name,"content_type":r.content_type,"size_bytes":r.size})
+  original=Path(f.filename or "upload").name
+  suffix=Path(original).suffix.lower()
+  if suffix not in ALLOWED_UPLOAD_SUFFIXES:
+   raise HTTPException(415,"Unsupported file type. Allowed: PDF, PNG, JPG, WEBP, TXT, MD and CSV.")
+  stored=secrets.token_hex(16)+suffix
+  dest=UPLOAD_DIR/stored
+  size=0
+  try:
+   with dest.open("wb") as out:
+    while chunk:=await f.read(1024*1024):
+     size+=len(chunk)
+     if size>MAX_UPLOAD_BYTES: raise HTTPException(413,"File exceeds the configured upload limit.")
+     out.write(chunk)
+   if size==0: raise HTTPException(400,"Empty files cannot be uploaded.")
+   with dest.open("rb") as check: header=check.read(16)
+   valid=True
+   if suffix==".pdf": valid=header.startswith(b"%PDF-")
+   elif suffix==".png": valid=header.startswith(bytes([137,80,78,71,13,10,26,10]))
+   elif suffix in {".jpg",".jpeg"}: valid=header.startswith(bytes([255,216,255]))
+   elif suffix==".webp": valid=header.startswith(b"RIFF") and header[8:12]==b"WEBP"
+   if not valid: raise HTTPException(415,"File content does not match its extension.")
+   content_type={".pdf":"application/pdf",".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp",".txt":"text/plain",".md":"text/markdown",".csv":"text/csv"}[suffix]
+   r=Attachment(project_id=pid,name=original,stored_name=stored,content_type=content_type,size=size,uploaded_by=w["role"]);s.add(r);s.flush()
+   saved.append({"id":r.id,"name":r.name,"content_type":r.content_type,"size_bytes":r.size})
+  except Exception:
+   dest.unlink(missing_ok=True)
+   raise
  s.commit();return {"files":saved}
 @app.get("/api/projects/{pid}/attachments")
 def attachments(pid:int,w=Depends(identity),s:Session=Depends(db)):
