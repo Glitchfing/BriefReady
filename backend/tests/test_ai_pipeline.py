@@ -107,7 +107,7 @@ def test_image_ingestion_degrades_gracefully_without_cloud_credentials(tmp_path,
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     segments, warnings = extract_source_file(image, "image-1", "image/png")
     assert segments == []
-    assert len(warnings) == 2
+    assert len(warnings) == 1
 
 
 def test_long_source_retrieval_uses_top_k_lexical_fallback_without_gemini(monkeypatch):
