@@ -108,3 +108,22 @@ def test_image_ingestion_degrades_gracefully_without_cloud_credentials(tmp_path,
     segments, warnings = extract_source_file(image, "image-1", "image/png")
     assert segments == []
     assert len(warnings) == 2
+
+
+def test_long_source_retrieval_uses_top_k_lexical_fallback_without_gemini(monkeypatch):
+    from app.ai.retrieval import retrieve_relevant_segments
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    segments = [
+        SourceSegment(source_id=f"src-{i}", source_type="pdf", text=text, page_number=i + 1, extraction_method="pymupdf")
+        for i, text in enumerate([
+            "Typography and color palette guide the visual design system.",
+            "Payment gateway configuration and checkout transactions.",
+            "User roles and administrator permissions.",
+            "Project timeline and milestone delivery dates.",
+            "Acceptance tests and measurable performance criteria.",
+        ])
+    ]
+    selected, method, warnings = retrieve_relevant_segments("payment gateway checkout", segments, top_k=2)
+    assert method == "tfidf_cosine_fallback"
+    assert selected[0].source_id == "src-1"
+    assert len(selected) <= 2
