@@ -240,7 +240,7 @@ def update_settings(x:SettingsIn,w=Depends(identity),s:Session=Depends(db)):
 @app.post("/api/projects",status_code=201)
 def create_project(x:ProjectIn,w=Depends(identity),s:Session=Depends(db)):
  if w["role"]!="provider":raise HTTPException(403,"Provider access required")
- code="BR-"+secrets.token_hex(3).upper()
+ code="BR-"+secrets.token_hex(8).upper()
  p=Project(owner_id=int(w["sub"]),name=x.name,category=x.category,client_name=x.client_name,invite_code=code)
  s.add(p);s.flush();event(s,p.id,"created","Project workspace created","Invitation generated for the client","provider");s.commit();s.refresh(p)
  return payload(p)
