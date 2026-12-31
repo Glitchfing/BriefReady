@@ -34,12 +34,12 @@ $env:PYTHONPATH="backend"
 python -m app.ai.ml.train
 ```
 
-Training reads `backend/app/ai/ml/data/clarification_scenarios.csv`, uses scenario-grouped holdout and grouped cross-validation, tunes maximum depth/minimum leaf/split sizes, and writes:
+Training reads `backend/app/ai/ml/data/clarification_scenarios.csv`, uses stratified row-level holdout and cross-validation, tunes maximum depth/minimum leaf/split sizes, and writes:
 
 - `backend/app/ai/ml/artifacts/decision_tree.joblib`
 - `backend/app/ai/ml/artifacts/evaluation.json`
 
-The current starter dataset contains 70 manually authored scenarios across seven target classes. It is a small prototype dataset, not production user data. Report held-out metrics and the frequency baseline together; do not claim production generalisation. The training workflow also publishes a short-lived GitHub Actions artifact for the model and evaluation report.
+The current starter dataset contains 70 manually authored scenarios across seven target classes. Its `scenario_group` values are unique per row, so group-level leakage protection cannot be claimed; training now uses stratified row-level splits. It is a small prototype dataset, not production user data. Report held-out metrics and the frequency baseline together; do not claim production generalisation. The classifier is advisory only and does not control question selection. The training workflow also publishes a short-lived GitHub Actions artifact for the model and evaluation report.
 
 ## Hybrid AI configuration
 
@@ -99,6 +99,13 @@ The endpoint also processes uploaded project attachments. The response contains 
 - GET/POST /api/projects/{id}/timeline
 - POST/GET /api/projects/{id}/attachments
 - POST /api/projects/{id}/ai/analyse
+- POST /api/projects/{id}/ai/next
+- GET /api/projects/{id}/scope
+- GET /api/projects/{id}/scope/graph
+- POST/GET /api/projects/{id}/scope/versions
+- GET /api/projects/{id}/scope/export
+- POST /api/projects/{id}/scope/approval
+- POST /api/projects/{id}/invitation/regenerate
 - GET /api/projects/{id}/ai/history
 - GET/POST /api/projects/{id}/ai/decisions
 - PATCH /api/projects/{id}/status
