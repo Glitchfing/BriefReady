@@ -5,15 +5,16 @@ BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
 
 from app.ai.pipeline import _features, _normalise_domain, _priority, _verify_evidence
-from app.ai.schemas import DecisionFeatures
+from app.ai.schemas import DecisionFeatures, SourceSegment
 from app.ai.ml.decision_tree import DecisionTreeEngine
 
 
 def test_evidence_verification_accepts_only_exact_source_quotes():
     source = "Customers can browse products and place orders online."
+    segment = SourceSegment(source_id="source-1", source_type="text", text=source, extraction_method="test")
     verified, unverified = _verify_evidence(
-        {"evidence": [{"quote": "place orders online"}]},
-        source,
+        {"evidence": [{"source_id": "source-1", "quote": "place orders online"}]},
+        {"source-1": segment},
         "source-1",
     )
     assert unverified is False
@@ -22,9 +23,10 @@ def test_evidence_verification_accepts_only_exact_source_quotes():
 
 
 def test_evidence_verification_discards_invented_quotes():
+    segment = SourceSegment(source_id="source-1", source_type="text", text="Customers can browse products.", extraction_method="test")
     verified, unverified = _verify_evidence(
-        {"evidence": [{"quote": "supports cryptocurrency payments"}]},
-        "Customers can browse products.",
+        {"evidence": [{"source_id": "source-1", "quote": "supports cryptocurrency payments"}]},
+        {"source-1": segment},
         "source-1",
     )
     assert verified == []
@@ -84,3 +86,25 @@ def test_domain_normalisation_matches_training_vocabulary():
     assert _normalise_domain("Website development") == "website"
     assert _normalise_domain("Mobile application") == "mobile_app"
     assert _normalise_domain("Data & analytics") == "dashboard"
+
+
+def test_visual_reference_evidence_retains_visual_provenance():
+    segment = SourceSegment(source_id="image-visual", source_type="visual_reference_suggestion", text="A centered hero section with a dark navigation bar.", extraction_method="gemini_multimodal", extraction_status="suggestion")
+    verified, unverified = _verify_evidence(
+        {"evidence": [{"source_id": "image-visual", "quote": "centered hero section"}]},
+        {"image-visual": segment},
+        "request-text",
+    )
+    assert unverified is False
+    assert verified[0].source_type == "visual_reference_suggestion"
+
+
+def test_image_ingestion_degrades_gracefully_without_cloud_credentials(tmp_path, monkeypatch):
+    from app.ai.ingestion import extract_source_file
+    image = tmp_path / "reference.png"
+    image.write_bytes(b"not-a-real-image-but-credentials-are-checked-first")
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    segments, warnings = extract_source_file(image, "image-1", "image/png")
+    assert segments == []
+    assert len(warnings) == 2
