@@ -108,7 +108,11 @@ def _normalise_domain(domain: str) -> str:
 def _features(req: dict[str, Any], domain: str) -> DecisionFeatures:
     ambiguity = str(req.get("ambiguity_type", "none")).lower()
     unresolved = req.get("unresolved_details", []) or []
-    evidence = bool(req.get("evidence"))
+    evidence_refs = req.get("evidence", []) or []
+    evidence = bool(evidence_refs)
+    ref_types = {str(item.get("source_type", "text")) for item in evidence_refs}
+    reference_type = ("image" if any("image" in value or "visual" in value for value in ref_types)
+                      else "document" if "pdf" in ref_types else "text" if evidence else "none")
     impact = _impact(req)
     return DecisionFeatures(
         project_domain=_normalise_domain(domain),
@@ -124,7 +128,7 @@ def _features(req: dict[str, Any], domain: str) -> DecisionFeatures:
         implementation_impact=impact,
         dependency_count=min(len(unresolved), 20),
         blocks_delivery=impact >= 5,
-        reference_type="text" if evidence else "none",
+        reference_type=reference_type,
         related_decision_state="unresolved",
     )
 
