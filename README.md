@@ -51,3 +51,44 @@ See [backend/README.md](backend/README.md) for API details, training methodology
 ## Remaining MVP work
 
 Embedded-image visual interpretation inside PDFs, broader document-format support and a larger independently reviewed dataset remain to be completed. AI-generated requirements are candidates until a human confirms them.
+
+
+## Adaptive clarification and scope workflow
+
+The project now exposes an adaptive follow-up endpoint. After a client answer is
+persisted with `POST /api/projects/{id}/ai/decisions`, the frontend calls
+`POST /api/projects/{id}/ai/next`. The API loads the latest analysis and all
+saved decisions, excludes answered/deferred categories, re-runs the existing
+LLM + Decision Tree pipeline, and persists the next analysis. This replaces
+advancing only through the original pre-generated question batch.
+
+Additional scope endpoints:
+
+- `GET /api/projects/{id}/scope` — latest extracted requirement candidates,
+  decision history and scope approval events.
+- `GET /api/projects/{id}/scope/graph` — requirement nodes and conservative,
+  heuristic dependency suggestions. Suggested edges are not authoritative and
+  require human review.
+- `POST /api/projects/{id}/scope/approval` — provider requests client approval;
+  client can approve or request changes. Events are retained in the project
+  timeline.
+
+The frontend now uses adaptive re-analysis after each answer, loads extracted
+requirements for the scope views, and connects provider/client approval actions
+to the backend. Candidate requirements remain candidates: source evidence or
+an answer does not automatically constitute mutual scope approval.
+
+### Current limitations
+
+- Dependency edges are heuristic suggestions, not a semantic dependency model.
+  Review them before relying on them for delivery planning.
+- Scope approval is event-backed. It records requests, approvals and change
+  requests, but does not yet implement a full immutable signature/version
+  protocol or provider counter-approval.
+- Existing demonstration dashboard cards and sample workspace settings still
+  need to be replaced with fully account-wide API-backed data.
+- The requirement graph is exposed as an API; a dedicated interactive graph
+  editor/visualisation is still a frontend enhancement.
+- Embedded PDF image understanding, malware scanning, production object storage,
+  invitation expiry and production secret management remain deployment hardening
+  work.
