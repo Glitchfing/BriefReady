@@ -172,7 +172,8 @@ def current_user(w=Depends(identity),s:Session=Depends(db)):
   pid=w.get("project_id")
   p=s.get(Project,pid) if pid else None
   if not p: raise HTTPException(401,"Client project session is invalid")
-  u=s.get(ClientAccount,int(w["sub"]))\n  return {"role":"client","user":{"id":u.id if u else None,"name":u.name if u else (p.client_name or "Client"),"email":u.email if u else None},"project":payload(p)}
+  u=s.get(ClientAccount,int(w["sub"]))
+  return {"role":"client","user":{"id":u.id if u else None,"name":u.name if u else (p.client_name or "Client"),"email":u.email if u else None},"project":payload(p)}
  raise HTTPException(401,"Unsupported session role")
 
 @app.post("/api/projects",status_code=201)
