@@ -320,3 +320,10 @@ def save_ai_decision(pid:int,x:DecisionEventIn,w=Depends(identity),s:Session=Dep
  event(s,pid,"decision_"+x.decision_state,"Clarification decision · "+x.category,x.response,w["role"])
  s.commit();s.refresh(row)
  return {"id":row.id,"analysis_id":row.analysis_id,"category":row.category,"decision_state":row.decision_state,"created_at":row.created_at}
+
+
+@app.get("/api/projects/{pid}/ai/decisions")
+def ai_decisions(pid:int,w=Depends(identity),s:Session=Depends(db)):
+ access(pid,w,s)
+ rows=s.scalars(select(DecisionEvent).where(DecisionEvent.project_id==pid).order_by(DecisionEvent.created_at)).all()
+ return [{"id":r.id,"analysis_id":r.analysis_id,"category":r.category,"question":r.question,"response":r.response,"decision_state":r.decision_state,"created_by":r.created_by,"created_at":r.created_at} for r in rows]
