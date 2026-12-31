@@ -7,7 +7,7 @@ import pandas as pd
 from ..schemas import DecisionFeatures
 
 BASE_DIR = Path(__file__).resolve().parent
-MODEL_PATH = Path(os.getenv("BRIEFREADY_TREE_MODEL", BASE_DIR / "ml" / "artifacts" / "decision_tree.joblib"))
+MODEL_PATH = Path(os.getenv("BRIEFREADY_TREE_MODEL", BASE_DIR / "artifacts" / "decision_tree.joblib"))
 CATEGORICAL = ["project_domain", "requirement_category", "ambiguity_type", "detail_state", "reference_type", "related_decision_state"]
 NUMERIC = ["evidence_present", "implementation_impact", "dependency_count", "blocks_delivery"]
 FEATURE_COLUMNS = CATEGORICAL + NUMERIC
