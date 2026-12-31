@@ -78,7 +78,7 @@ class AnalyseRequest(BaseModel):
     answered_categories: list[ClarificationCategory] = Field(default_factory=list)
     deferred_categories: list[ClarificationCategory] = Field(default_factory=list)
     not_applicable_categories: list[ClarificationCategory] = Field(default_factory=list)
-    question_budget: int = Field(default=3, ge=1, le=5)
+    question_budget: int = Field(default=7, ge=1, le=7)
 
 class AnalyseResponse(BaseModel):
     provider: str
