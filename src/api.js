@@ -43,6 +43,17 @@ export const api = {
   sendMessage: (id, body) => request('/api/projects/' + id + '/messages', { method: 'POST', body: JSON.stringify({ body }) }),
   timeline: (id) => request('/api/projects/' + id + '/timeline'),
   attachments: (id) => request('/api/projects/' + id + '/attachments'),
+  downloadAttachment: async (id, attachmentId) => {
+    const headers = new Headers();
+    const token = getToken();
+    if (token) headers.set('Authorization', 'Bearer ' + token);
+    const response = await fetch(API_BASE + '/api/projects/' + id + '/attachments/' + attachmentId + '/download', { headers });
+    if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.detail || 'Download failed'); }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a'); link.href = url; link.download = 'BriefReady-attachment'; link.click();
+    URL.revokeObjectURL(url);
+  },
   upload: (id, files) => { const body = new FormData(); files.forEach(file => body.append('files', file)); return request('/api/projects/' + id + '/attachments', { method: 'POST', body }); },
   updateStatus: (id, status) => request('/api/projects/' + id + '/status', { method: 'PATCH', body: JSON.stringify({ status }) })
 };
