@@ -334,3 +334,7 @@ def ai_decisions(pid:int,w=Depends(identity),s:Session=Depends(db)):
  access(pid,w,s)
  rows=s.scalars(select(DecisionEvent).where(DecisionEvent.project_id==pid).order_by(DecisionEvent.created_at)).all()
  return [{"id":r.id,"analysis_id":r.analysis_id,"category":r.category,"question":r.question,"response":r.response,"decision_state":r.decision_state,"created_by":r.created_by,"created_at":r.created_at} for r in rows]
+
+# Additive scope and adaptive-clarification endpoints.
+from app.workflow import router as workflow_router
+app.include_router(workflow_router)
