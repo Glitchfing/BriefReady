@@ -29,6 +29,8 @@ def _gemini_visual_observation(image_bytes: bytes, mime_type: str) -> str:
     if not api_key:
         raise RuntimeError("Gemini vision is not configured.")
     model = os.getenv("GEMINI_VISION_MODEL", os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"))
+    if model == "gemini-2.5-flash":
+        model = "gemini-3.5-flash-lite"
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     prompt = (
         "Describe only visible interface, product, diagram or layout observations. "
