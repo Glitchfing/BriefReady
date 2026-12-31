@@ -54,9 +54,11 @@ For every supplied decision candidate:
   or speculative questions.
 - Prioritise business workflow, customer journey, essential functionality, payment and
   fulfilment, user roles, content responsibilities, deadlines and measurable acceptance.
-  For an online food ordering website, clarify ordering/fulfilment, payment and how
-  incoming orders are received/managed when these are not already specified.
-  Do not ask about JPEG/WebP/SVG unless image-format constraints were raised.
+  When the described project actually involves commerce, bookings, transactions or
+  physical fulfilment, clarify the relevant workflow and operational handoff only if
+  those details are missing. Do not assume every project is a website, marketplace,
+  freelance engagement or customer-ordering system.
+  Do not ask about image formats unless file-format constraints were raised.
 - Do not turn vague words like "modern", "engaging" or "smooth animations" into
   implementation-specific questions. If visual direction genuinely matters, ask about
   brand feel or references.
@@ -72,13 +74,13 @@ AMBIGUITY_UNCERTAINTY = {
     "missing": 0.75, "contradictory": 1.0, "partial": 0.45,
 }
 CATEGORY_TEMPLATES = {
-    "visual_design": ("Which visual direction should the project follow?", ["Minimal and modern", "Bold and expressive", "Share a reference"]),
-    "core_functionality": ("What should happen after a customer places an order?", ["Show an order confirmation and status", "Send confirmation and allow order tracking", "Keep it simple: show confirmation only"]),
-    "user_roles": ("Which user types need access, and what should each be allowed to do?", ["Single user type", "Customer and administrator", "Multiple role-based permissions"]),
-    "content_assets": ("Who will provide the menu details and food photos for the website?", ["I'll provide menu, prices and photos", "Use my existing materials and improve them", "I need help creating the content and sourcing images"]),
-    "payment_fulfilment": ("How should customers receive their orders, and how should payment be handled?", ["Pickup with payment at pickup", "Delivery with online or cash payment", "Offer both pickup and delivery"]),
-    "schedule": ("What delivery date or milestone should the project plan target?", ["Fixed deadline", "Milestone-based delivery", "Flexible schedule"]),
-    "acceptance_criteria": ("What measurable conditions will define successful completion?", ["Feature checklist", "Performance and quality targets", "Client review and approval"]),
+    "visual_design": ("What visual direction or reference should guide this part of the project?", ["Follow an existing brand or reference", "Use a new direction proposed for review", "Visual design is not important for this requirement"]),
+    "core_functionality": ("What should the system or service do when this workflow is used?", ["Describe the expected outcome", "Describe the steps and expected outcome", "This behaviour is not needed"]),
+    "user_roles": ("Which user groups need access, and what should each group be allowed to do?", ["One user group with the same permissions", "Separate user groups with different permissions", "Access rules are not needed for this part"]),
+    "content_assets": ("What content, data or materials are required, and who will provide or maintain them?", ["The client will provide and maintain them", "The provider will create or configure them", "Use existing materials or data sources"]),
+    "payment_fulfilment": ("What payment, transaction or fulfilment rules must this part of the solution support?", ["No payment or fulfilment is involved", "Use an existing payment or fulfilment service", "Requirements need to be defined with the provider"]),
+    "schedule": ("Which dates or milestones are fixed, and which parts of the schedule can be adjusted?", ["A fixed completion date", "Milestones with review points", "A flexible schedule"]),
+    "acceptance_criteria": ("What observable result would demonstrate that this requirement is complete and working correctly?", ["A functional checklist", "A measurable quality or performance target", "A client review and sign-off"]),
 }
 
 
