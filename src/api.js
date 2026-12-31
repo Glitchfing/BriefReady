@@ -58,6 +58,8 @@ export const api = {
   nextAdaptiveQuestion: id => request('/api/projects/' + id + '/ai/next', { method: 'POST' }),
   projectScope: id => request('/api/projects/' + id + '/scope'),
   scopeGraph: id => request('/api/projects/' + id + '/scope/graph'),
+  scopeVersions: id => request('/api/projects/' + id + '/scope/versions'),
+  createScopeVersion: id => request('/api/projects/' + id + '/scope/versions', { method: 'POST' }),
   scopeApproval: (id, action, note = '') => request('/api/projects/' + id + '/scope/approval', {
     method: 'POST', body: JSON.stringify({ action, note })
   }),
