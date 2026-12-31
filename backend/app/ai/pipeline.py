@@ -23,7 +23,7 @@ constraints, ambiguity_type, unresolved_details, status, evidence, model_inferen
 category must be one of visual_design, core_functionality, user_roles, content_assets,
 payment_fulfilment, schedule, acceptance_criteria. ambiguity_type must be one of none,
 vague, subjective, missing, contradictory or partial.
-Evidence must quote an exact substring from the supplied request. Never invent quotes,
+Evidence must quote an exact substring from one supplied source segment and include its source_id. Never invent quotes,
 source spans, client decisions, constraints or facts. Mark interpretations as candidates.
 Do not treat visual or inferred suggestions as confirmed requirements. If uncertain,
 state the uncertainty in ambiguity_type or unresolved_details."""
@@ -171,8 +171,7 @@ class BriefReadyPipeline:
         raw, provider = await self.llm.generate_json(
             EXTRACTION_SYSTEM,
             "PROJECT DOMAIN: " + request.project_domain +
-            "\nSOURCE ID: " + request.source_id +
-            "\nORIGINAL REQUEST:\n" + request.request_text +
+            "\nSOURCE CONTEXT:\n" + json.dumps(source_context, ensure_ascii=False) +
             "\nCLIENT DECISIONS SO FAR:\n" + json.dumps(request.decision_context, ensure_ascii=False),
         )
         raw_requirements = raw.get("requirements", [])
