@@ -99,6 +99,8 @@ The endpoint also processes uploaded project attachments. The response contains 
 - GET/POST /api/projects/{id}/timeline
 - POST/GET /api/projects/{id}/attachments
 - POST /api/projects/{id}/ai/analyse
+- GET /api/projects/{id}/ai/history
+- GET/POST /api/projects/{id}/ai/decisions
 - PATCH /api/projects/{id}/status
 
 ## Tests
@@ -110,8 +112,6 @@ pytest -q
 
 ## Remaining MVP/production work
 
-- Embedding-based top-k evidence retrieval for long documents; current verification is exact-quote/source-segment based.
-- Persist AI extraction results, question history and client DecisionEvents in the database.
-- Full multimodal image handling for all PDF page visuals and richer document formats.
+- Multimodal visual interpretation of embedded images on PDF pages and richer document formats.
 - More labelled, independently reviewed real-world scenarios and repeated evaluation before making generalisation claims.
 - Migrations, invitation expiry, email verification, malware scanning, rate limits, audit logs, token rotation, private object storage and a privacy deletion workflow.
