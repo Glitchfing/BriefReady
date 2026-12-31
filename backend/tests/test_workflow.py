@@ -33,6 +33,12 @@ def test_scope_approval_is_role_restricted_and_recorded():
         version = client.post(f"/api/projects/{pid}/scope/versions", headers=provider)
         assert version.status_code == 201
         assert version.json()["version"] == 1
+        exported = client.get(f"/api/projects/{pid}/scope/export", headers=provider)
+        assert exported.status_code == 200
+        assert "## Deliverables" in exported.text
+        assert "## Acceptance criteria" in exported.text
+        assert "## Timeline and milestones" in exported.text
+        assert "## Exclusions" in exported.text
 
         requested = client.post(f"/api/projects/{pid}/scope/approval", headers=provider,
                                 json={"action": "request_client_approval", "note": "Please review."})
