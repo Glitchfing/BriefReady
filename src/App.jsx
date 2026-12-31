@@ -19,7 +19,8 @@ export default function App(){
  const notify=s=>{setToast(s);window.clearTimeout(window.__brToast);window.__brToast=window.setTimeout(()=>setToast(''),2600)};
  const invitation=window.location.origin+'/?invite='+encodeURIComponent(project.code)+'&project='+encodeURIComponent(JSON.stringify({name:project.name,category:project.category,code:project.code}));
  useEffect(()=>{localStorage.setItem('briefready-project',JSON.stringify(project))},[project]);
- useEffect(()=>{localStorage.setItem('briefready-submissions-'+project.code,JSON.stringify(submissions))},[submissions,project.code]);\n useEffect(()=>{localStorage.setItem('briefready-chat-'+project.code,JSON.stringify(chat))},[chat,project.code]);
+ useEffect(()=>{localStorage.setItem('briefready-submissions-'+project.code,JSON.stringify(submissions))},[submissions,project.code]);
+ useEffect(()=>{localStorage.setItem('briefready-chat-'+project.code,JSON.stringify(chat))},[chat,project.code]);
  const questions=[
   {eyebrow:'Products & pricing',title:'How should customers see the price of each cake?',desc:'Your note asks for product amounts. Let’s make the display clear.',options:['Show price beside every product','Show prices only after opening a product','Use “starting from” prices']},
   {eyebrow:'Ordering experience',title:'How should a customer place an order?',desc:'This determines how much of the ordering journey is part of the website.',options:['Cart and checkout on the website','WhatsApp enquiry with selected items','A simple order request form']},
