@@ -1,5 +1,9 @@
 import os, secrets, json, hmac
 from pathlib import Path
+from dotenv import load_dotenv
+
+# Load backend/.env explicitly so local Uvicorn runs receive the configured secrets.
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 from datetime import datetime, timedelta, timezone
 from hashlib import pbkdf2_hmac
 from fastapi import FastAPI, Depends, HTTPException, Header, UploadFile, File
