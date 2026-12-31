@@ -120,12 +120,26 @@ class MessageIn(BaseModel): body:str=Field(min_length=1,max_length=4000)
 class EventIn(BaseModel): event_type:str="note"; title:str=Field(min_length=1,max_length=180); description:str=Field(default="",max_length=180)
 class ProjectStatusIn(BaseModel): status:str=Field(min_length=2,max_length=40)
 
-app=FastAPI(title="BriefReady API",version="0.1.0",description="Collaboration backend foundation; no AI/LLM processing is included.")
+app=FastAPI(title="BriefReady API",version="0.1.0",description="BriefReady collaboration API with evidence-grounded hybrid LLM and ML clarification pipeline.")
 origins=os.getenv("CORS_ORIGINS","http://localhost:5173,http://127.0.0.1:5173").split(",")
 app.add_middleware(CORSMiddleware,allow_origins=[x.strip() for x in origins],allow_credentials=True,allow_methods=["*"],allow_headers=["*"])
 
+from app.ai.llm import LLMUnavailable
+from app.ai.pipeline import BriefReadyPipeline
+from app.ai.schemas import AnalyseRequest
+
+ai_pipeline = BriefReadyPipeline()
+
 @app.get("/health")
-def health(): return {"status":"ok","service":"briefready-api","ai_engine":"not_connected"}
+def health():
+ return {
+  "status":"ok",
+  "service":"briefready-api",
+  "ai_engine":{
+   "llm_configured":bool(os.getenv("GROQ_API_KEY") or os.getenv("GEMINI_API_KEY")),
+   "decision_tree_ready":ai_pipeline.tree.ready
+  }
+ }
 @app.post("/api/auth/register",status_code=201)
 def register(x:Register,s:Session=Depends(db)):
  email=x.email.lower()
@@ -231,3 +245,15 @@ def download_attachment(pid:int,attachment_id:int,w=Depends(identity),s:Session=
  path=UPLOAD_DIR/r.stored_name
  if not path.is_file(): raise HTTPException(404,"Stored file not found")
  return FileResponse(path,media_type=r.content_type or "application/octet-stream",filename=r.name)
+
+
+@app.post("/api/projects/{pid}/ai/analyse")
+async def analyse_project_request(pid:int,x:AnalyseRequest,w=Depends(identity),s:Session=Depends(db)):
+ access(pid,w,s)
+ try:
+  result=await ai_pipeline.analyse(x)
+  return result.model_dump(mode="json")
+ except LLMUnavailable as exc:
+  raise HTTPException(503,str(exc))
+ except ValueError as exc:
+  raise HTTPException(422,"AI output could not be validated: "+str(exc))
