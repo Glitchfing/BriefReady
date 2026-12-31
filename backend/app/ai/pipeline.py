@@ -1,13 +1,17 @@
 from __future__ import annotations
 
-from typing import Any\nimport json
+import json
+from typing import Any
 
-from pydantic import ValidationError
-
-from .llm import HybridLLM, LLMUnavailable
+from .llm import HybridLLM
 from .schemas import (
-    AnalyseRequest, AnalyseResponse, ClarificationCategory, DecisionFeatures,
-    EvidenceReference, ExtractionResult, QuestionCandidate,
+    AnalyseRequest,
+    AnalyseResponse,
+    ClarificationCategory,
+    DecisionFeatures,
+    EvidenceReference,
+    ExtractionResult,
+    QuestionCandidate,
 )
 from .ml.decision_tree import DecisionTreeEngine
 
@@ -80,18 +84,21 @@ def _features(req: dict[str, Any], domain: str) -> DecisionFeatures:
     ambiguity = str(req.get("ambiguity_type", "none")).lower()
     unresolved = req.get("unresolved_details", []) or []
     evidence = bool(req.get("evidence"))
+    impact = _impact(req)
     return DecisionFeatures(
         project_domain=domain.lower().replace(" ", "_"),
         requirement_category=str(req.get("category", "other")).lower().replace(" ", "_"),
         ambiguity_type=ambiguity,
         evidence_present=evidence,
-        detail_state=("contradictory" if ambiguity == "contradictory" else
-                      "vague" if ambiguity in {"vague", "subjective"} else
-                      "partial" if ambiguity == "partial" else
-                      "missing" if unresolved or ambiguity == "missing" else "complete"),
-        implementation_impact=_impact(req),
+        detail_state=(
+            "contradictory" if ambiguity == "contradictory" else
+            "vague" if ambiguity in {"vague", "subjective"} else
+            "partial" if ambiguity == "partial" else
+            "missing" if unresolved or ambiguity == "missing" else "complete"
+        ),
+        implementation_impact=impact,
         dependency_count=min(len(unresolved), 20),
-        blocks_delivery=_impact(req) >= 5,
+        blocks_delivery=impact >= 5,
         reference_type="text" if evidence else "none",
         related_decision_state="unresolved",
     )
@@ -102,7 +109,7 @@ def _priority(features: DecisionFeatures) -> float:
     uncertainty = AMBIGUITY_UNCERTAINTY.get(features.ambiguity_type, 0.5)
     dependency = min(features.dependency_count / 5, 1.0)
     blocking = 1.0 if features.blocks_delivery else 0.0
-    # Prototype weights, explicitly separated from the classifier as specified.
+    # Prototype weights are configurable/evaluable and remain separate from classification.
     return round(0.35 * impact + 0.25 * uncertainty + 0.25 * dependency + 0.15 * blocking, 4)
 
 
@@ -114,7 +121,8 @@ class BriefReadyPipeline:
     async def analyse(self, request: AnalyseRequest) -> AnalyseResponse:
         raw, provider = await self.llm.generate_json(
             EXTRACTION_SYSTEM,
-            "PROJECT DOMAIN: " + request.project_domain + "\nSOURCE ID: " + request.source_id +
+            "PROJECT DOMAIN: " + request.project_domain +
+            "\nSOURCE ID: " + request.source_id +
             "\nORIGINAL REQUEST:\n" + request.request_text,
         )
         raw_requirements = raw.get("requirements", [])
@@ -128,11 +136,14 @@ class BriefReadyPipeline:
 
         excluded = {
             category.value for category in (
-                request.answered_categories + request.deferred_categories + request.not_applicable_categories
+                request.answered_categories +
+                request.deferred_categories +
+                request.not_applicable_categories
             )
         }
         eligible = CATEGORY_VALUES - excluded
         ranked: dict[str, dict[str, Any]] = {}
+
         if self.tree.ready:
             for req in extraction.requirements:
                 features = _features(req.model_dump(), request.project_domain)
@@ -144,18 +155,27 @@ class BriefReadyPipeline:
                 current = ranked.get(category)
                 if current is None or score > current["priority_score"]:
                     ranked[category] = {
-                        "category": category, "confidence": prediction["confidence"],
-                        "priority_score": score, "rationale": (
-                            f"Selected by the supervised Decision Tree; priority reflects "
-                            f"impact, uncertainty, dependency impact and delivery blocking. "
-                            f"Evidence {'was verified' if features.evidence_present else 'was not verified'}."
+                        "category": category,
+                        "confidence": prediction["confidence"],
+                        "priority_score": score,
+                        "rationale": (
+                            "Selected by the supervised Decision Tree. Priority reflects "
+                            "implementation impact, uncertainty, dependency impact and "
+                            "whether the detail blocks delivery. "
+                            + ("Source evidence was verified." if features.evidence_present else
+                               "No exact source quotation was verified.")
                         ),
                         "requirement": req.model_dump(),
                     }
 
-        ordered = sorted(ranked.values(), key=lambda x: (x["priority_score"], x["confidence"]), reverse=True)
+        ordered = sorted(
+            ranked.values(),
+            key=lambda item: (item["priority_score"], item["confidence"]),
+            reverse=True,
+        )
         selected = ordered[:request.question_budget]
         questions: list[QuestionCandidate] = []
+
         if selected:
             question_context = [{
                 "category": item["category"],
@@ -168,11 +188,16 @@ class BriefReadyPipeline:
                 generated, _question_provider = await self.llm.generate_json(
                     QUESTION_SYSTEM,
                     "ORIGINAL REQUEST:\n" + request.request_text +
-                    "\nDECISION CANDIDATES:\n" + str(question_context),
+                    "\nDECISION CANDIDATES:\n" +
+                    json.dumps(question_context, ensure_ascii=False),
                 )
-                by_category = {item.get("category"): item for item in generated.get("questions", [])}
+                by_category = {
+                    item.get("category"): item
+                    for item in generated.get("questions", [])
+                }
             except Exception:
                 by_category = {}
+
             for item in selected:
                 category = item["category"]
                 draft = by_category.get(category, {})
@@ -183,7 +208,7 @@ class BriefReadyPipeline:
                     confidence=item["confidence"],
                     rationale=item["rationale"],
                     question=str(draft.get("question") or fallback_question),
-                    options=[str(x) for x in (draft.get("options") or fallback_options)][:3],
+                    options=[str(value) for value in (draft.get("options") or fallback_options)][:3],
                     evidence=item["requirement"]["evidence"],
                 ))
 
