@@ -390,7 +390,7 @@ class BriefReadyPipeline:
                     evidence=item["requirement"]["evidence"],
                 ))
 
-        unresolved = [ClarificationCategory(value) for value in sorted(eligible)]
+        unresolved = [ClarificationCategory(value) for value in sorted(ranked.keys())]
         return AnalyseResponse(
             provider=provider,
             extraction=extraction,
@@ -399,7 +399,7 @@ class BriefReadyPipeline:
             priority_score=selected[0]["priority_score"] if selected else None,
             questions=questions,
             unresolved_categories=unresolved,
-            model_status="ready" if self.tree.ready else "decision_tree_not_trained",
+            model_status="ready" if questions else "no_material_questions",
             source_warnings=(source_warnings or []) + retrieval_warnings,
             retrieval_method=retrieval_method,
         )
