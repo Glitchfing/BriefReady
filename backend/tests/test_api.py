@@ -103,3 +103,19 @@ def test_provider_settings_persist(client):
     restored = client.get("/api/settings", headers=headers)
     assert restored.status_code == 200
     assert restored.json()["workspace_name"] == "Northstar Studio"
+
+
+def test_upload_rejects_unsupported_and_mismatched_files(client):
+    provider_headers, project = provider_and_project(client)
+    unsupported = client.post(
+        f"/api/projects/{project['id']}/attachments",
+        headers=provider_headers,
+        files=[("files", ("payload.exe", b"not allowed", "application/octet-stream"))],
+    )
+    assert unsupported.status_code == 415
+    mismatched = client.post(
+        f"/api/projects/{project['id']}/attachments",
+        headers=provider_headers,
+        files=[("files", ("fake.pdf", b"not a pdf", "application/pdf"))],
+    )
+    assert mismatched.status_code == 415
