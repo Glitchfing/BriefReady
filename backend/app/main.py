@@ -96,6 +96,11 @@ class ScopeVersion(Base):
  snapshot_json:Mapped[str]=mapped_column(Text)
  created_by:Mapped[str]=mapped_column(String(20))
  created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class WorkspaceSetting(Base):
+ __tablename__="workspace_settings"
+ id:Mapped[int]=mapped_column(primary_key=True)
+ user_id:Mapped[int]=mapped_column(ForeignKey("users.id"),unique=True,index=True)
+ workspace_name:Mapped[str]=mapped_column(String(160))
 class DecisionEvent(Base):
  __tablename__="decision_events"
  id:Mapped[int]=mapped_column(primary_key=True)
@@ -161,6 +166,9 @@ class SubmissionIn(BaseModel):
 class MessageIn(BaseModel): body:str=Field(min_length=1,max_length=4000)
 class EventIn(BaseModel): event_type:str="note"; title:str=Field(min_length=1,max_length=180); description:str=Field(default="",max_length=180)
 class ProjectStatusIn(BaseModel): status:str=Field(min_length=2,max_length=40)
+class SettingsIn(BaseModel):
+ name:str=Field(min_length=2,max_length=120)
+ workspace_name:str=Field(min_length=2,max_length=160)
 class DecisionEventIn(BaseModel):
  analysis_id:int|None=None
  category:str=Field(min_length=2,max_length=60)
@@ -206,6 +214,29 @@ def login(x:Login,s:Session=Depends(db)):
  u=s.scalar(select(User).where(User.email==x.email.lower()))
  if not u or not verify_pw(x.password,u.password_hash):raise HTTPException(401,"Email or password is incorrect")
  return {"access_token":token(u.id,"provider"),"token_type":"bearer","role":"provider","user":{"id":u.id,"name":u.name,"email":u.email}}
+@app.get("/api/settings")
+def get_settings(w=Depends(identity),s:Session=Depends(db)):
+ if w["role"]!="provider": raise HTTPException(403,"Provider settings are only available to providers.")
+ user=s.get(User,int(w["sub"]))
+ if not user: raise HTTPException(404,"Provider account not found.")
+ setting=s.scalar(select(WorkspaceSetting).where(WorkspaceSetting.user_id==user.id))
+ if setting is None:
+  setting=WorkspaceSetting(user_id=user.id,workspace_name=user.name+"'s workspace")
+  s.add(setting);s.commit();s.refresh(setting)
+ return {"name":user.name,"email":user.email,"workspace_name":setting.workspace_name}
+@app.patch("/api/settings")
+def update_settings(x:SettingsIn,w=Depends(identity),s:Session=Depends(db)):
+ if w["role"]!="provider": raise HTTPException(403,"Provider settings are only available to providers.")
+ user=s.get(User,int(w["sub"]))
+ if not user: raise HTTPException(404,"Provider account not found.")
+ setting=s.scalar(select(WorkspaceSetting).where(WorkspaceSetting.user_id==user.id))
+ if setting is None:
+  setting=WorkspaceSetting(user_id=user.id,workspace_name=x.workspace_name)
+  s.add(setting)
+ user.name=x.name.strip()
+ setting.workspace_name=x.workspace_name.strip()
+ s.commit()
+ return {"name":user.name,"email":user.email,"workspace_name":setting.workspace_name}
 @app.post("/api/projects",status_code=201)
 def create_project(x:ProjectIn,w=Depends(identity),s:Session=Depends(db)):
  if w["role"]!="provider":raise HTTPException(403,"Provider access required")
