@@ -1,0 +1,200 @@
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import ValidationError
+
+from .llm import HybridLLM, LLMUnavailable
+from .schemas import (
+    AnalyseRequest, AnalyseResponse, ClarificationCategory, DecisionFeatures,
+    EvidenceReference, ExtractionResult, QuestionCandidate,
+)
+from .ml.decision_tree import DecisionTreeEngine
+
+EXTRACTION_SYSTEM = """You are BriefReady's requirement-analysis component.
+Return only valid JSON with keys: summary, requirements, contradictions, missing_context.
+Each requirement must contain: requirement_id, statement, category, actor, action,
+constraints, ambiguity_type, unresolved_details, status, evidence, model_inference.
+category must be one of visual_design, core_functionality, user_roles, content_assets,
+payment_fulfilment, schedule, acceptance_criteria.
+Evidence must quote an exact substring from the supplied request. Never invent quotes,
+source spans, client decisions, constraints or facts. Mark interpretations as candidates.
+Do not treat visual or inferred suggestions as confirmed requirements. If uncertain,
+state the uncertainty in ambiguity_type or unresolved_details."""
+
+QUESTION_SYSTEM = """You are BriefReady's clarification-question writer.
+Return only JSON: { "questions": [ { "category": "...", "rationale": "...",
+"question": "...", "options": ["...", "..."] } ] }.
+Use only the supplied context. Ask one decision per question, avoid repeating answered
+details, explain why the decision matters, provide 2-3 concrete alternatives when useful,
+and allow the client to correct the options or defer. Never invent confirmed scope."""
+
+CATEGORY_VALUES = {item.value for item in ClarificationCategory}
+AMBIGUITY_UNCERTAINTY = {
+    "none": 0.10, "vague": 0.65, "subjective": 0.60,
+    "missing": 0.75, "contradictory": 1.0, "partial": 0.45,
+}
+CATEGORY_TEMPLATES = {
+    "visual_design": ("Which visual direction should the project follow?", ["Minimal and modern", "Bold and expressive", "Share a reference"]),
+    "core_functionality": ("Which core workflow must the solution support first?", ["Basic essential workflow", "Complete end-to-end workflow", "Describe a different workflow"]),
+    "user_roles": ("Which user types need access, and what should each be allowed to do?", ["Single user type", "Customer and administrator", "Multiple role-based permissions"]),
+    "content_assets": ("Which content and assets will be supplied for this project?", ["Client supplies all content", "Use existing assets and adapt them", "Content creation is required"]),
+    "payment_fulfilment": ("How should payment and fulfilment work?", ["Online payment and delivery", "Pay on delivery or pickup", "Enquiry only; no checkout"]),
+    "schedule": ("What delivery date or milestone should the project plan target?", ["Fixed deadline", "Milestone-based delivery", "Flexible schedule"]),
+    "acceptance_criteria": ("What measurable conditions will define successful completion?", ["Feature checklist", "Performance and quality targets", "Client review and approval"]),
+}
+
+
+def _verify_evidence(raw: dict[str, Any], source_text: str, source_id: str) -> tuple[list[EvidenceReference], bool]:
+    verified: list[EvidenceReference] = []
+    had_unverified = False
+    for item in raw.get("evidence", []) or []:
+        quote = str(item.get("quote", "")).strip()
+        if not quote or quote not in source_text:
+            had_unverified = True
+            continue
+        start = source_text.find(quote)
+        verified.append(EvidenceReference(
+            source_id=source_id,
+            source_type="text",
+            quote=quote,
+            start_char=start,
+            end_char=start + len(quote),
+        ))
+    return verified, had_unverified
+
+
+def _impact(requirement: dict[str, Any]) -> int:
+    text = " ".join([
+        str(requirement.get("statement", "")),
+        " ".join(requirement.get("unresolved_details", []) or []),
+    ]).lower()
+    if any(word in text for word in ("payment", "security", "access", "checkout", "booking", "data source")):
+        return 5
+    if any(word in text for word in ("workflow", "integration", "delivery", "authentication", "reporting")):
+        return 4
+    return 3
+
+
+def _features(req: dict[str, Any], domain: str) -> DecisionFeatures:
+    ambiguity = str(req.get("ambiguity_type", "none")).lower()
+    unresolved = req.get("unresolved_details", []) or []
+    evidence = bool(req.get("evidence"))
+    return DecisionFeatures(
+        project_domain=domain.lower().replace(" ", "_"),
+        requirement_category=str(req.get("category", "other")).lower().replace(" ", "_"),
+        ambiguity_type=ambiguity,
+        evidence_present=evidence,
+        detail_state=("contradictory" if ambiguity == "contradictory" else
+                      "vague" if ambiguity in {"vague", "subjective"} else
+                      "partial" if ambiguity == "partial" else
+                      "missing" if unresolved or ambiguity == "missing" else "complete"),
+        implementation_impact=_impact(req),
+        dependency_count=min(len(unresolved), 20),
+        blocks_delivery=_impact(req) >= 5,
+        reference_type="text" if evidence else "none",
+        related_decision_state="unresolved",
+    )
+
+
+def _priority(features: DecisionFeatures) -> float:
+    impact = features.implementation_impact / 5
+    uncertainty = AMBIGUITY_UNCERTAINTY.get(features.ambiguity_type, 0.5)
+    dependency = min(features.dependency_count / 5, 1.0)
+    blocking = 1.0 if features.blocks_delivery else 0.0
+    # Prototype weights, explicitly separated from the classifier as specified.
+    return round(0.35 * impact + 0.25 * uncertainty + 0.25 * dependency + 0.15 * blocking, 4)
+
+
+class BriefReadyPipeline:
+    def __init__(self, llm: HybridLLM | None = None, tree: DecisionTreeEngine | None = None):
+        self.llm = llm or HybridLLM()
+        self.tree = tree or DecisionTreeEngine()
+
+    async def analyse(self, request: AnalyseRequest) -> AnalyseResponse:
+        raw, provider = await self.llm.generate_json(
+            EXTRACTION_SYSTEM,
+            "PROJECT DOMAIN: " + request.project_domain + "\nSOURCE ID: " + request.source_id +
+            "\nORIGINAL REQUEST:\n" + request.request_text,
+        )
+        raw_requirements = raw.get("requirements", [])
+        for index, item in enumerate(raw_requirements, start=1):
+            evidence, unverified = _verify_evidence(item, request.request_text, request.source_id)
+            item["requirement_id"] = str(item.get("requirement_id") or f"REQ-{index:03d}")
+            item["evidence"] = [entry.model_dump() for entry in evidence]
+            item["model_inference"] = bool(item.get("model_inference", False) or unverified or not evidence)
+            item.setdefault("status", "candidate")
+        extraction = ExtractionResult.model_validate(raw)
+
+        excluded = {
+            category.value for category in (
+                request.answered_categories + request.deferred_categories + request.not_applicable_categories
+            )
+        }
+        eligible = CATEGORY_VALUES - excluded
+        ranked: dict[str, dict[str, Any]] = {}
+        if self.tree.ready:
+            for req in extraction.requirements:
+                features = _features(req.model_dump(), request.project_domain)
+                prediction = self.tree.predict(features)
+                category = prediction["category"]
+                if category not in eligible:
+                    continue
+                score = _priority(features)
+                current = ranked.get(category)
+                if current is None or score > current["priority_score"]:
+                    ranked[category] = {
+                        "category": category, "confidence": prediction["confidence"],
+                        "priority_score": score, "rationale": (
+                            f"Selected by the supervised Decision Tree; priority reflects "
+                            f"impact, uncertainty, dependency impact and delivery blocking. "
+                            f"Evidence {'was verified' if features.evidence_present else 'was not verified'}."
+                        ),
+                        "requirement": req.model_dump(),
+                    }
+
+        ordered = sorted(ranked.values(), key=lambda x: (x["priority_score"], x["confidence"]), reverse=True)
+        selected = ordered[:request.question_budget]
+        questions: list[QuestionCandidate] = []
+        if selected:
+            question_context = [{
+                "category": item["category"],
+                "requirement": item["requirement"]["statement"],
+                "unresolved_details": item["requirement"]["unresolved_details"],
+                "verified_evidence": [e["quote"] for e in item["requirement"]["evidence"]],
+                "priority_score": item["priority_score"],
+            } for item in selected]
+            try:
+                generated, _question_provider = await self.llm.generate_json(
+                    QUESTION_SYSTEM,
+                    "ORIGINAL REQUEST:\n" + request.request_text +
+                    "\nDECISION CANDIDATES:\n" + str(question_context),
+                )
+                by_category = {item.get("category"): item for item in generated.get("questions", [])}
+            except Exception:
+                by_category = {}
+            for item in selected:
+                category = item["category"]
+                draft = by_category.get(category, {})
+                fallback_question, fallback_options = CATEGORY_TEMPLATES[category]
+                questions.append(QuestionCandidate(
+                    category=ClarificationCategory(category),
+                    priority_score=item["priority_score"],
+                    confidence=item["confidence"],
+                    rationale=item["rationale"],
+                    question=str(draft.get("question") or fallback_question),
+                    options=[str(x) for x in (draft.get("options") or fallback_options)][:3],
+                    evidence=item["requirement"]["evidence"],
+                ))
+
+        unresolved = [ClarificationCategory(value) for value in sorted(eligible)]
+        return AnalyseResponse(
+            provider=provider,
+            extraction=extraction,
+            selected_category=ClarificationCategory(selected[0]["category"]) if selected else None,
+            confidence=selected[0]["confidence"] if selected else None,
+            priority_score=selected[0]["priority_score"] if selected else None,
+            questions=questions,
+            unresolved_categories=unresolved,
+            model_status="ready" if self.tree.ready else "decision_tree_not_trained",
+        )
