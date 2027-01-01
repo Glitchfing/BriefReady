@@ -1,14 +1,20 @@
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
+// Authentication credentials are tab-scoped. Provider and client workspaces can
+// therefore stay signed in independently in separate tabs on the same origin.
 export function getToken() {
-  return localStorage.getItem('briefready-token');
+  return sessionStorage.getItem('briefready-token');
 }
 export function setSession(token, role) {
-  localStorage.setItem('briefready-token', token);
+  sessionStorage.setItem('briefready-token', token);
+  sessionStorage.setItem('briefready-role', role);
+  // Keep the non-secret role hint for legacy UI routing only. Never store the
+  // bearer token in localStorage, which is shared by every tab on this origin.
   localStorage.setItem('briefready-role', role);
 }
 export function clearSession() {
-  localStorage.removeItem('briefready-token');
+  sessionStorage.removeItem('briefready-token');
+  sessionStorage.removeItem('briefready-role');
   localStorage.removeItem('briefready-role');
 }
 
